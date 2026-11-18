@@ -2,13 +2,14 @@ import {
   admin, cors, json, userFromReq, loadState, contextText, claude, monthSpendUSD, PERSONA,
   MODEL_FAST, MODEL_DEEP, localNow, sendPush, monoClientInfo, cfg, whatIf, describeEffect, type State,
 } from "./_shared/core.ts";
+import { rateOf } from "./_shared/goals.ts";
 
-const MONEY_TOOLS = new Set([
+export const MONEY_TOOLS = new Set([
   "add_transaction", "set_account_balance", "update_debt", "add_debt", "update_params",
-  "upsert_income_stream", "update_goal", "add_uklon_shift", "set_category_budget",
+  "upsert_income_stream", "update_goal", "add_uklon_shift", "set_category_budget", "add_goal", "goal_contribute",
 ]);
 
-const TOOLS = [
+export const TOOLS = [
   // ---- пам'ять ----
   { name: "remember_fact", description: "Запам'ятати стійкий факт про Нестора: звичку витрат, розклад, обмеження, вподобання, відхилену пораду (kind=rejected з причиною), дохід. Одне речення. Не дублюй наявні — онови їх через update_fact.",
     input_schema: { type: "object", properties: {
@@ -91,6 +92,12 @@ const TOOLS = [
   { name: "update_goal", description: "Змінити ціль (подушка тощо).", input_schema: { type: "object", properties: {
       goal: { type: "string" }, target_amount: { type: "number" }, currency: { type: "string" }, deadline: { type: "string" },
       saved_amount: { type: "number" } }, required: ["goal"] } },
+  { name: "add_goal", description: "Створити нову фінансову ціль (накопичення). Валюта UAH/USD/EUR. Пріоритет 1 — найважливіша (вона ж «подушка» в прогнозі).",
+    input_schema: { type: "object", properties: {
+      name: { type: "string" }, target_amount: { type: "number" }, currency: { type: "string", enum: ["UAH", "USD", "EUR"] },
+      deadline: { type: "string" }, priority: { type: "integer" }, saved_amount: { type: "number" }, notes: { type: "string" } }, required: ["name", "target_amount", "deadline"] } },
+  { name: "goal_contribute", description: "Записати, що Нестор відклав гроші на ціль (сума в ₴; від'ємна — забрав з цілі).",
+    input_schema: { type: "object", properties: { goal: { type: "string" }, amount_uah: { type: "number" }, day: { type: "string" }, note: { type: "string" } }, required: ["goal", "amount_uah"] } },
   { name: "add_uklon_shift", description: "Записати зміну в Уклоні (чистий дохід уже без комісії/пального/ТО).", input_schema: { type: "object", properties: {
       day: { type: "string" }, hours: { type: "number" }, km: { type: "number" }, net: { type: "number" }, notes: { type: "string" } }, required: ["net"] } },
   { name: "set_category_budget", description: "Змінити місячний бюджет категорії.", input_schema: { type: "object", properties: {
@@ -109,21 +116,21 @@ const ITEM_PROPS = {
   habit: { type: "string" }, debt: { type: "string" }, debt_effect: { type: "string", enum: ["scheduled", "prepay"] },
   fact_kind: { type: "string" }, hours: { type: "number" }, km: { type: "number" },
 };
-const PROPOSE_TOOL = { name: "propose_items", description: "Розкласти сказане на окремі записи-чернетки. Нічого не вигадувати: лише те, що сказано. Невідоме поле — пропусти.",
+export const PROPOSE_TOOL = { name: "propose_items", description: "Розкласти сказане на окремі записи-чернетки. Нічого не вигадувати: лише те, що сказано. Невідоме поле — пропусти.",
   input_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: ITEM_PROPS, required: ["type"] } }, comment: { type: "string", description: "1 рядок, якщо щось незрозуміло" } }, required: ["items"] } };
 
 const norm = (s: string) => (s || "").toLowerCase().replace(/[«»"'’`]/g, "").trim();
-function find<T extends { name: string }>(list: T[], name?: string): T | undefined {
+export function find<T extends { name: string }>(list: T[], name?: string): T | undefined {
   if (!name) return undefined;
   const n = norm(name);
   return list.find((x) => norm(x.name) === n) || list.find((x) => norm(x.name).includes(n) || n.includes(norm(x.name)));
 }
 const money = (n: number) => `${Number(n).toLocaleString("uk-UA", { maximumFractionDigits: 2 })}`;
 
-type Op = { table: string; op: "insert" | "update" | "delete"; id?: string; before?: Record<string, unknown>; row?: Record<string, unknown> };
+export type Op = { table: string; op: "insert" | "update" | "delete"; id?: string; before?: Record<string, unknown>; row?: Record<string, unknown> };
 
 // ---------- Негайні (не грошові) ----------
-async function runImmediate(db: any, uid: string, st: State, name: string, a: any): Promise<{ text: string; undo: Op[] }> {
+export async function runImmediate(db: any, uid: string, st: State, name: string, a: any): Promise<{ text: string; undo: Op[] }> {
   const sphereId = (s?: string) => find(st.spheres, s)?.id ?? null;
   if (name === "create_task") {
     const { data, error } = await db.from("tasks").insert({
@@ -213,7 +220,7 @@ function nextRecurrence(date: string, rec: string): string | null {
 }
 
 // ---------- Грошові: preview → confirm → apply ----------
-function previewMoney(st: State, name: string, a: any): { lines: string[]; error?: string } {
+export function previewMoney(st: State, name: string, a: any): { lines: string[]; error?: string } {
   const L: string[] = [];
   if (name === "add_transaction") {
     const sign = a.kind === "income" ? 1 : -1;
@@ -258,6 +265,12 @@ function previewMoney(st: State, name: string, a: any): { lines: string[]; error
     for (const [k, v] of Object.entries(a)) if (k !== "goal") L.push(`${g.name} · ${k}: ${(g as any)[k]} → ${v}`);
     return { lines: L };
   }
+  if (name === "add_goal") return { lines: [`Нова ціль «${a.name}»: ${money(a.target_amount)} ${a.currency || "UAH"} до ${a.deadline}${a.saved_amount ? `, вже є ${money(a.saved_amount)}` : ""}`] };
+  if (name === "goal_contribute") {
+    const g = find(st.goals, a.goal);
+    if (!g) return { lines: [], error: `Ціль «${a.goal}» не знайдено. Є: ${st.goals.map((x) => x.name).join(", ")}` };
+    return { lines: [`${a.amount_uah >= 0 ? "Відкладено" : "Забрано"} ${money(Math.abs(a.amount_uah))} ₴ → «${g.name}»`] };
+  }
   if (name === "add_uklon_shift") return { lines: [`Зміна Уклон ${a.day || localNow().date}: +${money(a.net)} ₴${a.hours ? `, ${a.hours} год` : ""}${a.km ? `, ${a.km} км` : ""} (+ дохід «Уклон» у готівку)`] };
   if (name === "set_category_budget") {
     const c = find(st.categories, a.category);
@@ -275,7 +288,7 @@ function bodyPart(d: any, amount: number, effect?: string) {
   return amount;
 }
 
-async function applyMoney(db: any, uid: string, st: State, name: string, a: any): Promise<Op[]> {
+export async function applyMoney(db: any, uid: string, st: State, name: string, a: any): Promise<Op[]> {
   const undo: Op[] = [];
   const upd = async (table: string, row: any, patch: Record<string, unknown>) => {
     undo.push({ table, op: "update", id: row.id, before: Object.fromEntries(Object.keys(patch).map((k) => [k, row[k]])) });
@@ -325,6 +338,14 @@ async function applyMoney(db: any, uid: string, st: State, name: string, a: any)
     else await ins("income_streams", { kind: "side", in_forecast: false, status: "idea", ...a });
   } else if (name === "update_goal") {
     const { goal, ...rest } = a; await upd("goals", find(st.goals, goal), rest);
+  } else if (name === "add_goal") {
+    await ins("goals", { name: a.name, target_amount: a.target_amount, currency: a.currency || "UAH", deadline: a.deadline, priority: a.priority || 5, saved_amount: a.saved_amount || 0, notes: a.notes || null });
+  } else if (name === "goal_contribute") {
+    const g = find(st.goals, a.goal);
+    const rate = rateOf(g.currency, st.params);
+    const amt = Number(a.amount_uah) / rate;
+    await ins("goal_moves", { goal_id: g.id, amount_uah: a.amount_uah, amount_goal: amt, day: a.day || localNow().date, note: a.note || null });
+    await upd("goals", g, { saved_amount: Math.round((Number(g.saved_amount) + amt) * 100) / 100 });
   } else if (name === "add_uklon_shift") {
     const day = a.day || localNow().date;
     await ins("uklon_shifts", { day, hours: a.hours ?? null, km: a.km ?? null, net: a.net, notes: a.notes ?? null });
@@ -337,7 +358,7 @@ async function applyMoney(db: any, uid: string, st: State, name: string, a: any)
   return undo;
 }
 
-async function revert(db: any, uid: string, ops: Op[]) {
+export async function revert(db: any, uid: string, ops: Op[]) {
   for (const o of [...ops].reverse()) {
     if (o.op === "insert") await db.from(o.table).delete().eq("id", o.id).eq("user_id", uid);
     else if (o.op === "update") {
@@ -348,7 +369,7 @@ async function revert(db: any, uid: string, ops: Op[]) {
 }
 
 
-const RULES = `
+export const RULES = `
 ПРАВИЛА:
 - Грошові зміни (транзакції, борги, параметри, потоки, цілі, бюджети) — пропозиції: застосуються після «Застосувати». Задачі, звички, пам'ять — одразу.
 - Будь-яке «це наблизить/віддалить ціль на…» — лише після what_if, цифри бери з його результату.
@@ -371,7 +392,7 @@ function calcWhatIf(st: State, a: any) {
   });
 }
 
-function itemToTool(it: any): { tool: string; args: any } {
+export function itemToTool(it: any): { tool: string; args: any } {
   switch (it.type) {
     case "task": return { tool: "create_task", args: { title: it.title, sphere: it.sphere, due_date: it.date, due_time: it.time, priority: it.priority, notes: it.notes, recurrence: it.recurrence } };
     case "expense": case "income": return { tool: "add_transaction", args: { amount: Math.abs(+it.amount), kind: it.type, category: it.category, account: it.account, date: it.date, description: it.title } };
@@ -384,7 +405,7 @@ function itemToTool(it: any): { tool: string; args: any } {
   throw new Error("Невідомий тип " + it.type);
 }
 
-async function runAgent(db: any, uid: string, st: State, o: { model: string; maxTokens: number; system: any[]; tools: any[]; messages: any[]; stopOn: string | null }) {
+export async function runAgent(db: any, uid: string, st: State, o: { model: string; maxTokens: number; system: any[]; tools: any[]; messages: any[]; stopOn: string | null }) {
   const applied: any[] = [], proposals: any[] = [], advice: any[] = [];
   let finalText = "", ask: any = null;
   const messages = o.messages;

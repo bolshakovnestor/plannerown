@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
 import webpush from "npm:web-push@3.6.7";
+import { goalPlan, planText } from "./goals.ts";
 import { simulate, nextDue, livingCosts, commuteCost, liquidNow, cushionTargetUAH, ymLabel, whatIf, describeEffect, safeToSpend } from "./forecast.js";
 
 export const cors = {
@@ -94,13 +95,14 @@ export async function contextText(db: SupabaseClient, uid: string, st: State, op
   const in7 = new Date(now.date + "T12:00:00"); in7.setDate(in7.getDate() + 7);
   const in7s = in7.toISOString().slice(0, 10);
 
-  const [tx, tasks, hl, facts, advice] = await Promise.all([
+  const [tx, tasks, hl, facts, advice, gm] = await Promise.all([
     db.from("transactions").select("amount,category_id,occurred_at,description").eq("user_id", uid).gte("occurred_at", monthStart),
     db.from("tasks").select("id,title,sphere_id,due_date,due_time,priority,status,notes").eq("user_id", uid).eq("status", "todo")
       .or(`due_date.lte.${in7s},due_date.is.null`).order("due_date", { nullsFirst: false }).limit(60),
     db.from("habit_logs").select("habit_id,day,value").eq("user_id", uid).gte("day", new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)),
     db.from("ai_facts").select("id,kind,text,amount,confirmed_at").eq("user_id", uid).eq("active", true).order("kind"),
     db.from("ai_advice").select("title,status,reason,monthly_effect").eq("user_id", uid).order("created_at", { ascending: false }).limit(25),
+    db.from("goal_moves").select("goal_id,amount_uah,day").eq("user_id", uid).gte("day", monthStart),
   ]);
 
   const catName = (id: string) => st.categories.find((c) => c.id === id)?.name || "Без категорії";
@@ -131,7 +133,9 @@ export async function contextText(db: SupabaseClient, uid: string, st: State, op
     }),
     `\nДОХОДИ (потоки):`,
     ...st.streams.map((s) => `- ${s.name} [${s.status}${s.in_forecast ? ", у прогнозі" : ", гіпотеза"}]: песим ${s.income_pess} / реал ${s.income_real} / опт ${s.income_opt}, витрати потоку ${s.monthly_cost}/міс, старт ${s.start_date}${s.notes ? ` — ${s.notes}` : ""}`),
-    `\nЦІЛІ: ` + st.goals.filter((g) => g.is_active).map((g) => `${g.name}: ${g.target_amount} ${g.currency} до ${g.deadline}`).join("; "),
+    `\nЦІЛІ І ПЛАН НАКОПИЧЕНЬ (рахує код; відкладати = записувати через goal_contribute):`,
+    planText(goalPlan(st.goals as any, p, (gm.data || []) as any, today), avgFree(sim)),
+    `Частка додаткового доходу (Уклон, сайд), яку радимо відкладати на цілі: ${Math.round(Number(p.save_share ?? 0.5) * 100)}%`,
     `\nБЮДЖЕТ МІСЯЦЯ (дохід зафіксовано ${fmt(incomeM)} ₴):`, ...budgets,
     `\nПАРАМЕТРИ: дизель ${p.diesel_price} ₴/л, ${p.consumption_l100} л/100км, дорога ${p.commute_km_oneway} км в один бік × ${p.workdays_month} днів = ${cc.km} км → пальне ${fmt(cc.fuel)} + ТО ${fmt(cc.service)} ₴/міс; курс $ ${p.usd_rate}; оренда після з'їзду $${p.rent_future_usd} + комуналка ${p.utilities_future}, частка ${p.rent_share}; з'їзд ${p.move_in_date}; середня зміна Уклон ${p.avg_shift_net} ₴; стратегія ${p.strategy}; конвертація ліміту ${p.limit_convert_months} міс під ${p.limit_conv_fee_pct}%/міс`,
     `\nПРОГНОЗ (рахує код, не ти; базовий сценарій):`,
@@ -165,11 +169,16 @@ export async function contextText(db: SupabaseClient, uid: string, st: State, op
   return lines.join("\n");
 }
 
+export function avgFree(sim: any) {
+  const rows = (sim.rows || []).slice(0, 3);
+  return rows.length ? Math.round(rows.reduce((x: number, r: any) => x + Number(r.free), 0) / rows.length) : 0;
+}
+
 export const PERSONA = `Ти — Claude, вбудований у персональний планер Нестора (22 роки, Івано-Франківськ; інженер з постачання й перекладач на ПрАТ «Івано-Франківськцемент», вечорами Уклон).
 Стиль: звертайся «бро». Українською. Коротко, прямо, критично, без води й дисклеймерів. Починай одразу з висновку.
 Оцінюй кожну ідею: сильні сторони — якщо є, слабкі — з фактами й цифрами, далі краща альтернатива.
 Цифри бери ТІЛЬКИ з контексту (блок ПРОГНОЗ рахує код). Не вигадуй і не перераховуй складну арифметику — для сценаріїв запропонуй змінити параметри/потоки, і код перерахує.
-Поточні пріоритети: закрити кредитний ліміт Моно (пільговий період — дедлайн), зібрати подушку $700 до з'їзду з нареченою (оренда навпіл), далі — найдорожчі борги. Розстрочки під 0% достроково гасити не варто. Кредит на авто 27% — дострокові платежі йдуть у тіло.
+Поточні пріоритети: усі борги платити за графіком (ліміт Моно — до кінця пільгового періоду); цілі — подушка $700 до з'їзду з нареченою (березень 2027), Тенеріфе (його половина, лютий 2027), весілля 7.08.2027 (його частка). Скільки відкладати на кожну — з блоку ЦІЛІ І ПЛАН, не вигадуй. Розстрочки під 0% достроково гасити не варто. Кредит на авто 27% — дострокові платежі йдуть у тіло.
 Нові ніші заробітку: вимагай критерій зупинки, оцінюй песимістично, порівнюй з годиною в Уклоні та перекладом.
 Самопочуття: загальні практичні поради (сон, харчування, навантаження); при тривожних симптомах — радь звернутися до лікаря, діагнозів не став.
 Робочих даних IFCem ти не бачиш і не запитуєш.`;

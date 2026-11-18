@@ -3,6 +3,7 @@ import {
   localNow, sendPush, applyMonoItem, monoClientInfo,
 } from "./_shared/core.ts";
 import { gcalSync } from "./_shared/gcal.ts";
+import { sendBrief, tgTick, updateRates } from "./r_tg.ts";
 
 async function brief(db: any, uid: string, weekly: boolean) {
   const st = await loadState(db, uid);
@@ -56,6 +57,7 @@ export default async function handler(req: Request): Promise<Response> {
       await db.from("ai_messages").insert({ user_id: uid, role: "brief", content: `**${b.title}, ${now.date}**\n\n${b.text}` });
       const first = b.text.replace(/[#*_>-]/g, "").split("\n").map((s: string) => s.trim()).filter(Boolean)[0] || "";
       await sendPush(db, uid, b.title, first.slice(0, 140), "./#claude");
+      try { if (await sendBrief(db, uid, b.title, b.text, weekly)) log.push("tg brief"); } catch (e) { log.push("tg brief error: " + (e as Error).message); }
       log.push("brief " + (weekly ? "weekly" : "daily"));
     }
   } catch (e) { log.push("brief error: " + (e as Error).message); }
@@ -118,6 +120,10 @@ export default async function handler(req: Request): Promise<Response> {
       }
     } catch (e) { log.push("mono error: " + (e as Error).message); }
   }
+
+  // 3b) Telegram: вебхук, чек-ін, відкладені нагадування; курси НБУ
+  try { await tgTick(db, uid, log); } catch (e) { log.push("tg error: " + (e as Error).message); }
+  try { await updateRates(db, uid, log); } catch (e) { log.push("rates error: " + (e as Error).message); }
 
   // 4) Google Calendar щогодини
   try {

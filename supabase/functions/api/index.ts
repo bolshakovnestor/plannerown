@@ -3,6 +3,7 @@ import assistant from "./r_assistant.ts";
 import cron from "./r_cron.ts";
 import gcal from "./r_gcal.ts";
 import monoHook from "./r_mono_hook.ts";
+import tgHook from "./r_tg.ts";
 
 // Один вхід: /functions/v1/api/<route>
 Deno.serve(async (req) => {
@@ -13,12 +14,17 @@ Deno.serve(async (req) => {
     if (route === "cron") return await cron(req);
     if (route === "gcal") return await gcal(req);
     if (route === "mono-hook") return await monoHook(req);
+    if (route === "tg") return await tgHook(req);
     if (route === "debug") {
       // Перевірка Claude API (тільки з секретом крону)
       const { admin, cfg, claude } = await import("./_shared/core.ts");
       const db = admin();
       if (new URL(req.url).searchParams.get("k") !== await cfg(db, "cron_secret")) return new Response("forbidden", { status: 403 });
       const uid = (await cfg(db, "owner_uid"))!;
+      if (new URL(req.url).searchParams.get("env")) {
+        const names = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "MONO_TOKEN", "PLANNER_BOT_TOKEN"];
+        return new Response(JSON.stringify(Object.fromEntries(names.map((n) => [n, !!Deno.env.get(n)]))), { headers: { "content-type": "application/json" } });
+      }
       const t = new URL(req.url).searchParams.get("t");
       if (t) {
         // Прогін дії асистента від імені власника (тільки з секретом)
