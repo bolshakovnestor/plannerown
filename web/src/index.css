@@ -199,3 +199,17 @@ html, body { forced-color-adjust: none; }
 .ring-item { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ring-item b { font-size: 14px; display: block; }
 .ring-item .s { font-size: 12px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Зміна (таксі) ---------- */
+.zm-month { margin: 14px 2px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink3); font-weight: 600; }
+.zm-shift { cursor: pointer; }
+.zm-shift:active { background: #f3f4f8; }
+.zm-gauge { height: 6px; border-radius: 4px; background: var(--bad-soft); overflow: hidden; margin: 10px 0 4px; }
+.zm-gauge i { display: block; height: 100%; background: var(--ok); border-radius: 4px; }
+.zm-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin-top: 12px; }
+.zm-kpi .num { font-size: 16px; }
+.zm-g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.zm-g3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 8px; }
+.zm-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.zm-table th { text-align: left; font-weight: 500; color: var(--ink3); font-size: 11px; padding: 4px 4px 6px; }
+.zm-table td { padding: 6px 4px; border-top: 1px solid var(--line); }

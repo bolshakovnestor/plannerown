@@ -22,6 +22,8 @@ const LOADERS = {
   habitLogs: () => sb.from('habit_logs').select('*').gte('day', addDays(todayStr(), -60)),
   dates: () => sb.from('important_dates').select('*').order('date'),
   facts: () => sb.from('ai_facts').select('*').eq('active', true).order('created_at'),
+  shifts: () => sb.from('uklon_shifts').select('*').order('day', { ascending: false }).order('start_time', { ascending: false, nullsFirst: false }).limit(2000),
+  fuelPrices: () => sb.from('uklon_fuel_prices').select('*').order('day', { ascending: false }),
   advice: () => sb.from('ai_advice').select('*').order('created_at', { ascending: false }).limit(40),
 };
 

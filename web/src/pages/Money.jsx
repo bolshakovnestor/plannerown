@@ -6,11 +6,13 @@ import { liquidNow, nextDue, allocateIncome, commuteCost, simulate, ymLabel } fr
 import { ResponsiveContainer, AreaChart, Area, XAxis, Tooltip } from 'recharts';
 import { uah, money2, todayStr, prettyDate } from '../lib/util.js';
 import { monthStats } from './Today.jsx';
+import Shifts from './Shifts.jsx';
+import { settingsFrom, rowSummary } from '../lib/zmina.js';
 
 const KIND = { credit_line: 'Кредитна лінія', installment: 'Розстрочка', annuity_loan: 'Кредит (ануїтет)' };
 
 export default function Money({ go }) {
-  const [tab, setTab] = useState(() => localStorage.getItem('money-tab') || 'overview');
+  const [tab, setTab] = useState(() => (window.location.hash.includes('shifts') ? 'shifts' : localStorage.getItem('money-tab') || 'overview'));
   const pick = (t) => { setTab(t); try { localStorage.setItem('money-tab', t); } catch { /* */ } };
   const [txOpen, setTxOpen] = useState(null);
   return (
@@ -18,19 +20,20 @@ export default function Money({ go }) {
       <div className="top"><h1>Гроші</h1>
         <button className="btn pri sm" onClick={() => setTxOpen({})}><Icon n="plus" size={16} />Операція</button></div>
       <div className="seg" style={{ marginBottom: 12, width: '100%', display: 'flex' }}>
-        {[['overview', 'Огляд'], ['tx', 'Операції'], ['debts', 'Борги']].map(([k, l]) => (
+        {[['overview', 'Огляд'], ['tx', 'Операції'], ['debts', 'Борги'], ['shifts', 'Зміни']].map(([k, l]) => (
           <button key={k} style={{ flex: 1 }} className={tab === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>))}
       </div>
-      {(tab === 'overview' || tab === 'budget') && <Overview go={go} />}
+      {(tab === 'overview' || tab === 'budget') && <Overview go={go} pick={pick} />}
       {tab === 'tx' && <Transactions onOpen={setTxOpen} />}
       {tab === 'debts' && <Debts />}
       {tab === 'budget' && <Budget />}
+      {tab === 'shifts' && <Shifts />}
       {txOpen && <TxEditor tx={txOpen.id ? txOpen : null} onClose={() => setTxOpen(null)} />}
     </>
   );
 }
 
-function Overview({ go }) {
+function Overview({ go, pick }) {
   const s = useStore();
   const [editAcc, setEditAcc] = useState(null);
   const [editCat, setEditCat] = useState(null);
@@ -68,8 +71,20 @@ function Overview({ go }) {
   };
   const env = s.categories.filter((c) => c.kind === 'expense' && +c.monthly_budget > 0);
 
+  const ZS = settingsFrom(s.params);
+  const ym = todayStr().slice(0, 7);
+  const zm = (s.shifts || []).filter((r) => r.day.startsWith(ym)).map((r) => rowSummary(r, ZS));
+  const zmT = zm.reduce((a, x) => ({ net: a.net + x.net, real: a.real + x.real, h: a.h + x.hours, cash: a.cash + x.cash }), { net: 0, real: 0, h: 0, cash: 0 });
+
   return (
     <>
+      {zm.length > 0 && (
+        <div className="card" onClick={() => pick('shifts')} style={{ cursor: 'pointer' }}>
+          <h3>Уклон цього місяця <span className="muted act">{zm.length} змін · {Math.round(zmT.h)} год</span></h3>
+          <div className="between"><span className="big num pos" style={{ fontSize: 22 }}>{uah(zmT.net)}</span><span className="muted small">чистими після пального</span></div>
+          <div className="muted small">Реальний прибуток (мінус ТО) {uah(zmT.real)} · {zmT.h ? Math.round(zmT.net / zmT.h) : 0} ₴/год</div>
+        </div>
+      )}
       <div className="card">
         <h3>Гора боргу <button className="btn ghost sm act" onClick={() => go('forecast')}>А що як…</button></h3>
         <div className="mountain-kpi"><span className="big num">{uah(debtNow)}</span><span className="muted">знято {Math.round(paidPct * 100)}%</span></div>
