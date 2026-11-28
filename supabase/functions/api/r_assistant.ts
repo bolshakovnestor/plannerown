@@ -98,8 +98,10 @@ export const TOOLS = [
       deadline: { type: "string" }, priority: { type: "integer" }, saved_amount: { type: "number" }, notes: { type: "string" } }, required: ["name", "target_amount", "deadline"] } },
   { name: "goal_contribute", description: "Записати, що Нестор відклав гроші на ціль (сума в ₴; від'ємна — забрав з цілі).",
     input_schema: { type: "object", properties: { goal: { type: "string" }, amount_uah: { type: "number" }, day: { type: "string" }, note: { type: "string" } }, required: ["goal", "amount_uah"] } },
-  { name: "add_uklon_shift", description: "Записати зміну в Уклоні (чистий дохід уже без комісії/пального/ТО).", input_schema: { type: "object", properties: {
-      day: { type: "string" }, hours: { type: "number" }, km: { type: "number" }, net: { type: "number" }, notes: { type: "string" } }, required: ["net"] } },
+  { name: "add_uklon_shift", description: "Записати зміну в Уклоні. net — чистими після пального (і витрат зміни). cash — скільки з заробітку отримано ГОТІВКОЮ: лише ця сума йде доходом у «Готівку»; безготівкове й пальне вже приходять з Моно, їх не дублюй. Якщо готівку не названо — спитай або постав 0.", input_schema: { type: "object", properties: {
+      day: { type: "string" }, hours: { type: "number" }, km: { type: "number" }, net: { type: "number", description: "чистими після пального, ₴" },
+      cash: { type: "number", description: "з них готівкою, ₴" }, gross: { type: "number", description: "заробіток після комісії + чайові, ₴" },
+      fuel_cost: { type: "number" }, rides: { type: "integer" }, notes: { type: "string" } }, required: ["net"] } },
   { name: "set_category_budget", description: "Змінити місячний бюджет категорії.", input_schema: { type: "object", properties: {
       category: { type: "string" }, monthly_budget: { type: "number" } }, required: ["category", "monthly_budget"] } },
 ];
@@ -115,6 +117,7 @@ const ITEM_PROPS = {
   sphere: { type: "string" }, priority: { type: "integer" }, notes: { type: "string" }, recurrence: { type: "string" },
   habit: { type: "string" }, debt: { type: "string" }, debt_effect: { type: "string", enum: ["scheduled", "prepay"] },
   fact_kind: { type: "string" }, hours: { type: "number" }, km: { type: "number" },
+  cash: { type: "number", description: "для shift: скільки отримано готівкою" },
 };
 export const PROPOSE_TOOL = { name: "propose_items", description: "Розкласти сказане на окремі записи-чернетки. Нічого не вигадувати: лише те, що сказано. Невідоме поле — пропусти.",
   input_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: ITEM_PROPS, required: ["type"] } }, comment: { type: "string", description: "1 рядок, якщо щось незрозуміло" } }, required: ["items"] } };
@@ -271,7 +274,12 @@ export function previewMoney(st: State, name: string, a: any): { lines: string[]
     if (!g) return { lines: [], error: `Ціль «${a.goal}» не знайдено. Є: ${st.goals.map((x) => x.name).join(", ")}` };
     return { lines: [`${a.amount_uah >= 0 ? "Відкладено" : "Забрано"} ${money(Math.abs(a.amount_uah))} ₴ → «${g.name}»`] };
   }
-  if (name === "add_uklon_shift") return { lines: [`Зміна Уклон ${a.day || localNow().date}: +${money(a.net)} ₴${a.hours ? `, ${a.hours} год` : ""}${a.km ? `, ${a.km} км` : ""} (+ дохід «Уклон» у готівку)`] };
+  if (name === "add_uklon_shift") {
+    const L2 = [`Зміна Уклон ${a.day || localNow().date}: ${money(a.net)} ₴ чистими${a.hours ? `, ${a.hours} год` : ""}${a.km ? `, ${a.km} км` : ""}`];
+    if (Number(a.cash) > 0) { const acc = find(st.accounts, "Готівка"); L2.push(`Готівка зі зміни +${money(a.cash)} ₴ → «Готівка»${acc ? `: ${money(acc.balance)} → ${money(Number(acc.balance) + Number(a.cash))}` : ""}`); }
+    else L2.push("Готівки немає — у «Гроші» нічого не додаю (безготівкове прийде з Моно)");
+    return { lines: L2 };
+  }
   if (name === "set_category_budget") {
     const c = find(st.categories, a.category);
     if (!c) return { lines: [], error: `Категорію «${a.category}» не знайдено` };
@@ -347,11 +355,17 @@ export async function applyMoney(db: any, uid: string, st: State, name: string, 
     await ins("goal_moves", { goal_id: g.id, amount_uah: a.amount_uah, amount_goal: amt, day: a.day || localNow().date, note: a.note || null });
     await upd("goals", g, { saved_amount: Math.round((Number(g.saved_amount) + amt) * 100) / 100 });
   } else if (name === "add_uklon_shift") {
+    // Лише готівка йде в «Гроші»: безготівкові виплати Уклону і пальне приходять з Моно (інакше подвійний облік)
     const day = a.day || localNow().date;
-    await ins("uklon_shifts", { day, hours: a.hours ?? null, km: a.km ?? null, net: a.net, notes: a.notes ?? null });
-    const cash = find(st.accounts, "Готівка"); const cat = find(st.categories, "Уклон");
-    await ins("transactions", { account_id: cash?.id, category_id: cat?.id, amount: a.net, occurred_at: new Date(day + "T21:00:00").toISOString(), description: "Зміна Уклон", source: "ai" });
-    if (cash) await upd("accounts", cash, { balance: Number(cash.balance) + Number(a.net) });
+    const reserve = Number(st.params?.maintenance_per_km ?? 1.5) * (Number(a.km) || 0);
+    const shiftId = await ins("uklon_shifts", { day, hours: a.hours ?? null, km: a.km ?? null, net_fuel: a.net, net: Math.round((Number(a.net) - reserve) * 100) / 100,
+      gross: a.gross ?? null, fuel_cost: a.fuel_cost ?? null, cash: a.cash ?? null, rides: a.rides ?? null, notes: a.notes ?? null });
+    if (Number(a.cash) > 0) {
+      const acc = find(st.accounts, "Готівка"); const cat = find(st.categories, "Уклон");
+      const txId = await ins("transactions", { account_id: acc?.id, category_id: cat?.id, amount: Number(a.cash), occurred_at: new Date(day + "T21:00:00").toISOString(), description: "Зміна Уклон (готівка)", source: "ai" });
+      await db.from("uklon_shifts").update({ tx_id: txId }).eq("id", shiftId);
+      if (acc) await upd("accounts", acc, { balance: Number(acc.balance) + Number(a.cash) });
+    }
   } else if (name === "set_category_budget") {
     await upd("categories", find(st.categories, a.category), { monthly_budget: a.monthly_budget });
   }
@@ -400,7 +414,7 @@ export function itemToTool(it: any): { tool: string; args: any } {
     case "habit": return { tool: "log_habit", args: { habit: it.habit || it.title, day: it.date } };
     case "date": return { tool: "add_important_date", args: { title: it.title, date: it.date, yearly: it.recurrence === "yearly" || undefined } };
     case "fact": return { tool: "remember_fact", args: { kind: it.fact_kind || "other", text: it.title || it.notes, amount: it.amount } };
-    case "shift": return { tool: "add_uklon_shift", args: { day: it.date, net: +it.amount, hours: it.hours, km: it.km, notes: it.notes } };
+    case "shift": return { tool: "add_uklon_shift", args: { day: it.date, net: +it.amount, cash: it.cash, hours: it.hours, km: it.km, notes: it.notes } };
   }
   throw new Error("Невідомий тип " + it.type);
 }
@@ -559,7 +573,7 @@ export default async function handler(req: Request): Promise<Response> {
       if (body.action === "capture") {
         const out = await claude(db, uid, {
           model: MODEL_FAST, max_tokens: 2000, tool_choice: { type: "tool", name: "propose_items" }, tools: [PROPOSE_TOOL],
-          system: [{ type: "text", text: `Ти розбираєш надиктоване Нестором на записи для планера. Сьогодні ${localNow().date}. Відносні дати («завтра», «в четвер») переводь у YYYY-MM-DD. Витрати: сума в ₴, категорію і рахунок обирай з наявних назв (готівка за замовчуванням; «карткою» — Моно біла, кредитну чорну — лише якщо так і сказано). Задачам — сферу з наявних. «Помолився», «читав Біблію» тощо — type=habit з точною назвою звички. Стійкі відомості про себе («обід зазвичай 200») — type=fact. Платіж по кредиту — debt_payment. Зміна в таксі — shift (amount = чистими).` }, sysCtx],
+          system: [{ type: "text", text: `Ти розбираєш надиктоване Нестором на записи для планера. Сьогодні ${localNow().date}. Відносні дати («завтра», «в четвер») переводь у YYYY-MM-DD. Витрати: сума в ₴, категорію і рахунок обирай з наявних назв (готівка за замовчуванням; «карткою» — Моно біла, кредитну чорну — лише якщо так і сказано). Задачам — сферу з наявних. «Помолився», «читав Біблію» тощо — type=habit з точною назвою звички. Стійкі відомості про себе («обід зазвичай 200») — type=fact. Платіж по кредиту — debt_payment. Зміна в таксі — shift (amount = чистими після пального, cash = скільки з них готівкою).` }, sysCtx],
           messages: [{ role: "user", content: body.text || "" }],
         });
         const use = (out.content || []).find((c: any) => c.type === "tool_use");

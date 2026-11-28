@@ -260,7 +260,7 @@ async function logAction(db: any, uid: string, tool: string, args: any, text: st
 async function recordShift(db: any, uid: string, flow: any, net: number, cash: number) {
   const st = await loadState(db, uid);
   const undo: Op[] = [];
-  const { data: sh } = await db.from("uklon_shifts").insert({ user_id: uid, day: flow.day, net, notes: "Telegram чек-ін" }).select("id").single();
+  const { data: sh } = await db.from("uklon_shifts").insert({ user_id: uid, day: flow.day, net, net_fuel: net, cash: cash || null, notes: "Telegram чек-ін" }).select("id").single();
   undo.push({ table: "uklon_shifts", op: "insert", id: sh.id });
   if (cash > 0) {
     const acc = find(st.accounts, "Готівка"); const cat = find(st.categories, "Уклон");
@@ -316,7 +316,7 @@ async function capture(db: any, uid: string, chat: number, text: string, hint = 
   const ctx = await contextText(db, uid, st);
   const out = await claude(db, uid, {
     model: MODEL_FAST, max_tokens: 2000, tool_choice: { type: "tool", name: "propose_items" }, tools: [PROPOSE_TOOL],
-    system: [{ type: "text", text: `Ти розбираєш написане/надиктоване Нестором на записи для планера. Сьогодні ${localNow().date}, логічний день ${logicalDay()} (після опівночі «сьогодні» = вчорашня дата). Відносні дати переводь у YYYY-MM-DD. Витрати: сума в ₴, категорію і рахунок — з наявних назв (готівка за замовчуванням). Задачам — сферу з наявних. Молитва/Біблія/церква — type=habit з точною назвою. Стійкі відомості про себе — type=fact. Платіж по кредиту — debt_payment. Зміна в таксі — shift. ${hint}` }, { type: "text", text: "КОНТЕКСТ:\n" + ctx }],
+    system: [{ type: "text", text: `Ти розбираєш написане/надиктоване Нестором на записи для планера. Сьогодні ${localNow().date}, логічний день ${logicalDay()} (після опівночі «сьогодні» = вчорашня дата). Відносні дати переводь у YYYY-MM-DD. Витрати: сума в ₴, категорію і рахунок — з наявних назв (готівка за замовчуванням). Задачам — сферу з наявних. Молитва/Біблія/церква — type=habit з точною назвою. Стійкі відомості про себе — type=fact. Платіж по кредиту — debt_payment. Зміна в таксі — shift (amount = чистими після пального, cash = скільки з них готівкою). ${hint}` }, { type: "text", text: "КОНТЕКСТ:\n" + ctx }],
     messages: [{ role: "user", content: text }],
   });
   const use = (out.content || []).find((c: any) => c.type === "tool_use");
