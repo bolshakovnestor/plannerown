@@ -286,7 +286,7 @@ async function syncCash(s, row, amount, day) {
   if (amount && !row?.tx_id) {
     const { data: tx, error } = await sb.from('transactions').insert({
       account_id: cashAcc?.id, category_id: cat?.id, amount, occurred_at: new Date(day + 'T21:00:00').toISOString(),
-      description: 'Зміна Уклон (готівка)', source: 'zmina',
+      description: 'Зміна Уклон (готівка)', source: 'manual',
     }).select('id').single();
     if (error) throw error;
     await sb.from('uklon_shifts').update({ tx_id: tx.id }).eq('id', row.id);
