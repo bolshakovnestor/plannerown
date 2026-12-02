@@ -18,3 +18,15 @@ export async function fn(name, body) {
   if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
 }
+
+export async function grow(action, body = {}) {
+  const { data: { session } } = await sb.auth.getSession();
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/grow/app`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', apikey: ANON, Authorization: `Bearer ${session?.access_token}` },
+    body: JSON.stringify({ action, ...body }),
+  });
+  const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}

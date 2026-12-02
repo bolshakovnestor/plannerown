@@ -11,10 +11,11 @@ import Money from './pages/Money.jsx';
 import Forecast from './pages/Forecast.jsx';
 import Claude from './pages/Claude.jsx';
 import Settings from './pages/Settings.jsx';
+import Grow from './pages/Grow.jsx';
 
 const LEFT = [['today', 'Сьогодні', 'today'], ['plan', 'План', 'plan']];
-const RIGHT = [['money', 'Гроші', 'money'], ['claude', 'Claude', 'claude']];
-const PARENT = { forecast: 'money', memory: 'claude', settings: 'today' };
+const RIGHT = [['grow', 'Ріст', 'grow'], ['money', 'Гроші', 'money']];
+const PARENT = { forecast: 'money', memory: 'today', settings: 'today', claude: 'today' };
 const useHash = () => {
   const get = () => (window.location.hash.replace('#', '').split('?')[0] || 'today');
   const [h, setH] = useState(get);
@@ -43,12 +44,12 @@ function Shell() {
   }, [s.ready, s.debts]); // eslint-disable-line
   if (!s.ready || !s.params) return <div className="login"><div className="muted">Завантаження…</div></div>;
   const page = tab === 'capture' ? 'today' : tab;
-  const Page = { today: Today, plan: Plan, money: Money, forecast: Forecast, claude: Claude, settings: Settings, memory: Memory }[page] || Today;
+  const Page = { today: Today, plan: Plan, grow: Grow, money: Money, forecast: Forecast, claude: Claude, settings: Settings, memory: Memory }[page] || Today;
   const active = PARENT[page] || page;
   const Btn = ([k, label, icon]) => <button key={k} className={active === k ? 'on' : ''} onClick={() => go(k)}><Icon n={icon} />{label}</button>;
   return (
     <>
-      <div className="app"><Page go={go} /></div>
+      <div className="app"><Page key={page} go={go} /></div>
       <nav className="nav"><div className="nav-in v2">
         {LEFT.map(Btn)}
         <button className="mic-btn" onClick={() => s.openCapture()} aria-label="Сказати або записати"><Icon n="mic" /></button>

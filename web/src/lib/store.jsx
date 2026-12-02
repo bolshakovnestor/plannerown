@@ -25,6 +25,12 @@ const LOADERS = {
   shifts: () => sb.from('uklon_shifts').select('*').order('day', { ascending: false }).order('start_time', { ascending: false, nullsFirst: false }).limit(2000),
   fuelPrices: () => sb.from('uklon_fuel_prices').select('*').order('day', { ascending: false }),
   advice: () => sb.from('ai_advice').select('*').order('created_at', { ascending: false }).limit(40),
+  fpDays: () => sb.from('fp_days').select('*').gte('day', addDays(todayStr(), -120)).order('day'),
+  fpItems: () => sb.from('fp_items').select('*').order('track').order('sort'),
+  fpChecks: () => sb.from('fp_checks').select('*').order('taken_on'),
+  fpLessons: () => sb.from('fp_lessons').select('*').order('created_at', { ascending: false }).limit(60),
+  fpCards: () => sb.from('fp_cards').select('*').order('due').limit(2000),
+  fpWeekly: () => sb.from('fp_weekly').select('*').order('week_start', { ascending: false }).limit(30),
 };
 
 export function StoreProvider({ children }) {
@@ -50,7 +56,7 @@ export function StoreProvider({ children }) {
       await reload();
       setReady(true);
     })();
-    const onFocus = () => reload(['tasks', 'accounts', 'debts', 'transactions', 'habitLogs']);
+    const onFocus = () => reload(['tasks', 'accounts', 'debts', 'transactions', 'habitLogs', 'fpDays']);
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [reload]);
@@ -102,6 +108,16 @@ export function StoreProvider({ children }) {
       }
       await reload(['tasks', 'checklist']);
     },
+    async toggleDay(field, day) {
+      const ex = (data.fpDays || []).find((r) => r.day === day) || {};
+      const row = { user_id: data.params.user_id, day, [field]: !ex[field], updated_at: new Date().toISOString() };
+      setData((d) => {
+        const list = (d.fpDays || []).filter((r) => r.day !== day);
+        return { ...d, fpDays: [...list, { ...ex, ...row }].sort((a, b) => a.day.localeCompare(b.day)) };
+      });
+      const { error } = await sb.from('fp_days').upsert(row, { onConflict: 'user_id,day' });
+      if (error) { flash(error.message, 'err'); await reload(['fpDays']); }
+    },
     async toggleHabit(h, day) {
       const ex = (data.habitLogs || []).find((l) => l.habit_id === h.id && l.day === day);
       if (ex) await sb.from('habit_logs').delete().eq('id', ex.id);
@@ -113,7 +129,7 @@ export function StoreProvider({ children }) {
         if ([3, 7, 14, 21, 30, 50, 100].includes(st)) setParty({ title: `${st} ${st < 5 ? 'дні' : 'днів'} поспіль`, text: `«${h.name}» — серія триває. Не зривай ланцюжок.`, emoji: '🔥', id: Date.now() });
       }
     },
-  }), [reload, flash, data.params, data.checklist, data.habitLogs]);
+  }), [reload, flash, data.params, data.checklist, data.habitLogs, data.fpDays]);
 
   return <Ctx.Provider value={{ ...data, ready, toast, party, capture, ...api }}>{children}</Ctx.Provider>;
 }
