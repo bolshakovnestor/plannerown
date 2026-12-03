@@ -40,6 +40,7 @@ function Overview({ go, pick }) {
   const [alloc, setAlloc] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [showAcc, setShowAcc] = useState(false);
+  const [allEnv, setAllEnv] = useState(false);
   const input = { params: s.params, debts: s.debts, streams: s.streams, categories: s.categories, goals: s.goals, accounts: s.accounts };
   const sim = useMemo(() => simulate({ ...input, opts: { months: 36 } }), [s.debts, s.streams, s.categories, s.goals, s.accounts, s.params]); // eslint-disable-line
   const liquid = liquidNow(s.accounts, s.params);
@@ -70,6 +71,9 @@ function Overview({ go, pick }) {
     setSyncing(false);
   };
   const env = s.categories.filter((c) => c.kind === 'expense' && +c.monthly_budget > 0);
+  // Спершу ті, що понад або близько до ліміту, далі — найбільш витрачені
+  const envSorted = [...env].sort((a, b) => ((ms.byCat[b.id] || 0) / +b.monthly_budget) - ((ms.byCat[a.id] || 0) / +a.monthly_budget));
+  const envShown = allEnv ? envSorted : envSorted.slice(0, 4);
 
   const ZS = settingsFrom(s.params);
   const ym = todayStr().slice(0, 7);
@@ -78,6 +82,44 @@ function Overview({ go, pick }) {
 
   return (
     <>
+      <div className="card">
+        <h3>Гроші зараз <button className="btn ghost sm act" onClick={sync} disabled={syncing}><Icon n="refresh" size={15} />{syncing ? '…' : 'Моно'}</button></h3>
+        <div className="between"><span className="big num pos" style={{ fontSize: 24 }}>{uah(liquid)}</span><button className="btn ghost sm" onClick={() => setShowAcc(!showAcc)}>{showAcc ? 'Сховати' : 'Рахунки'}</button></div>
+        {showAcc && s.accounts.map((a) => {
+          const own = a.kind === 'credit_card' ? (+a.balance - (+a.credit_limit || 0)) : +a.balance;
+          return (
+            <div key={a.id} className="list-row" onClick={() => setEditAcc(a)} style={{ cursor: 'pointer' }}>
+              <div className="grow"><div>{a.name}</div><div className="muted">{a.mono_account_id ? (a.mono_account_id.startsWith('pan:') ? 'Моно · ще не синхронізовано' : 'Моно · авто') : 'вручну'}</div></div>
+              <b className={`num ${own < 0 ? 'neg' : ''}`}>{a.currency === 'USD' ? `$${money2(own)}` : `${money2(own)} ₴`}</b>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="card">
+        <h3>Прийшли гроші? Розподілю</h3>
+        <input className="input" type="number" inputMode="decimal" placeholder="Сума, ₴" value={alloc} onChange={(e) => setAlloc(e.target.value)} />
+        {plan.map((p, i) => (
+          <div key={i} className="list-row"><span className={`tag ${p.kind === 'obligation' ? 'bad' : p.kind === 'cushion' ? 'ok' : p.kind === 'debt' ? 'warn' : 'grey'}`}>
+            {{ obligation: 'платіж', living: 'життя', cushion: 'подушка', debt: 'борг', rest: 'вільно' }[p.kind]}</span>
+            <div className="grow small">{p.label}</div><b className="num">{uah(p.amount)}</b></div>
+        ))}
+      </div>
+      <div className="card">
+        <h3>Конверти місяця <span className="muted act">витрачено {uah(ms.spent)} з {uah(ms.budget)}</span></h3>
+        {envShown.map((c) => {
+          const v = ms.byCat[c.id] || 0, left = +c.monthly_budget - v, pct = v / (+c.monthly_budget || 1);
+          return (
+            <div key={c.id} className="env" onClick={() => setEditCat(c)}>
+              <div className="between"><span className="row small"><span className="dot" style={{ background: c.color }} />{c.name}</span>
+                <span><span className={`left num ${left < 0 ? 'neg' : ''}`}>{left < 0 ? '−' : ''}{uah(Math.abs(left), { noCur: true })}</span><span className="muted small"> {left < 0 ? 'понад' : 'лишилось'}</span></span></div>
+              <div style={{ marginTop: 6 }}><Bar value={v} max={+c.monthly_budget} tone={pct > 1 ? 'bad' : pct > 0.85 ? 'warn' : 'ok'} /></div>
+            </div>
+          );
+        })}
+        {envSorted.length > 4 && <button className="btn ghost sm mt" onClick={() => setAllEnv(!allEnv)}>{allEnv ? 'Згорнути' : `Усі конверти (${envSorted.length})`}</button>}
+      </div>
+
       {zm.length > 0 && (
         <div className="card" onClick={() => pick('shifts')} style={{ cursor: 'pointer' }}>
           <h3>Уклон цього місяця <span className="muted act">{zm.length} змін · {Math.round(zmT.h)} год</span></h3>
@@ -110,43 +152,6 @@ function Overview({ go, pick }) {
         {sim.warnings.length > 0 && <div className="tag bad mt">Касовий розрив: {sim.warnings[0]}</div>}
       </div>
 
-      <div className="card">
-        <h3>Конверти місяця <span className="muted act">витрачено {uah(ms.spent)} з {uah(ms.budget)}</span></h3>
-        {env.map((c) => {
-          const v = ms.byCat[c.id] || 0, left = +c.monthly_budget - v, pct = v / (+c.monthly_budget || 1);
-          return (
-            <div key={c.id} className="env" onClick={() => setEditCat(c)}>
-              <div className="between"><span className="row small"><span className="dot" style={{ background: c.color }} />{c.name}</span>
-                <span><span className={`left num ${left < 0 ? 'neg' : ''}`}>{left < 0 ? '−' : ''}{uah(Math.abs(left), { noCur: true })}</span><span className="muted small"> {left < 0 ? 'понад' : 'лишилось'}</span></span></div>
-              <div style={{ marginTop: 6 }}><Bar value={v} max={+c.monthly_budget} tone={pct > 1 ? 'bad' : pct > 0.85 ? 'warn' : 'ok'} /></div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="card">
-        <h3>Гроші зараз <button className="btn ghost sm act" onClick={sync} disabled={syncing}><Icon n="refresh" size={15} />{syncing ? '…' : 'Моно'}</button></h3>
-        <div className="between"><span className="big num pos" style={{ fontSize: 24 }}>{uah(liquid)}</span><button className="btn ghost sm" onClick={() => setShowAcc(!showAcc)}>{showAcc ? 'Сховати' : 'Рахунки'}</button></div>
-        {showAcc && s.accounts.map((a) => {
-          const own = a.kind === 'credit_card' ? (+a.balance - (+a.credit_limit || 0)) : +a.balance;
-          return (
-            <div key={a.id} className="list-row" onClick={() => setEditAcc(a)} style={{ cursor: 'pointer' }}>
-              <div className="grow"><div>{a.name}</div><div className="muted">{a.mono_account_id ? (a.mono_account_id.startsWith('pan:') ? 'Моно · ще не синхронізовано' : 'Моно · авто') : 'вручну'}</div></div>
-              <b className={`num ${own < 0 ? 'neg' : ''}`}>{a.currency === 'USD' ? `$${money2(own)}` : `${money2(own)} ₴`}</b>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="card">
-        <h3>Прийшли гроші? Розподілю</h3>
-        <input className="input" type="number" inputMode="decimal" placeholder="Сума, ₴" value={alloc} onChange={(e) => setAlloc(e.target.value)} />
-        {plan.map((p, i) => (
-          <div key={i} className="list-row"><span className={`tag ${p.kind === 'obligation' ? 'bad' : p.kind === 'cushion' ? 'ok' : p.kind === 'debt' ? 'warn' : 'grey'}`}>
-            {{ obligation: 'платіж', living: 'життя', cushion: 'подушка', debt: 'борг', rest: 'вільно' }[p.kind]}</span>
-            <div className="grow small">{p.label}</div><b className="num">{uah(p.amount)}</b></div>
-        ))}
-      </div>
       {editAcc && <AccountEditor a={editAcc} onClose={() => setEditAcc(null)} />}
       {editCat && <Sheet title={editCat.name} onClose={() => setEditCat(null)}><BudgetForm c={editCat} onClose={() => setEditCat(null)} /></Sheet>}
     </>

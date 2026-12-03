@@ -56,7 +56,10 @@ export default function Plan() {
         <>
           {Object.entries(groups).map(([name, ts]) => ts.length > 0 && (
             <div key={name} className="card">
-              <h3><span className={name === 'Прострочено' ? 'neg' : ''}>{name}</span><span className="muted act">{ts.length}</span></h3>
+              <h3><span className={name === 'Прострочено' ? 'neg' : ''}>{name}</span>
+                {name === 'Прострочено'
+                  ? <button className="btn ghost sm act" onClick={async () => { for (const t of ts) await s.update('tasks', t.id, { due_date: today, postponed_count: (t.postponed_count || 0) + 1 }, 'tasks'); s.flash('Перенесено на сьогодні'); }}>Усі на сьогодні</button>
+                  : <span className="muted act">{ts.length}</span>}</h3>
               {ts.map((t) => <TaskRow key={t.id} t={t} onOpen={setEdit} showDate={!['Сьогодні'].includes(name)} />)}
             </div>
           ))}

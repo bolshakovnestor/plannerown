@@ -3,7 +3,7 @@ import { useStore } from '../lib/store.jsx';
 import { sb, grow } from '../lib/supa.js';
 import { Icon, Md, Sheet, Bar } from '../ui.jsx';
 import { todayStr, addDays, uah } from '../lib/util.js';
-import { PHASES, TRACKS, trackOf, phaseOf, weeksHistory, dayScore, phqLabel } from '../lib/program.js';
+import { PHASES, TRACKS, trackOf, phaseOf, weeksHistory, dayScore, phqLabel, mondayOf } from '../lib/program.js';
 
 const TABS = [['plan', 'Програма'], ['learn', 'Навчання'], ['zh', 'Китайська'], ['review', 'Огляди']];
 const query = () => new URLSearchParams(window.location.hash.split('?')[1] || '');
@@ -31,12 +31,16 @@ function PlanTab() {
   const s = useStore();
   const today = todayStr();
   const cur = phaseOf(today);
-  const hist = weeksHistory(s.fpDays, 8, today);
+  const start = s.params.fp_start || PHASES[0].from;
+  const weeksIn = Math.max(1, Math.min(8, Math.ceil((new Date(today) - new Date(mondayOf(start))) / 6048e5) || 1));
+  const hist = weeksHistory(s.fpDays, weeksIn, today);
   const checks = s.fpChecks || [];
   const last = checks[checks.length - 1];
   const [phq, setPhq] = useState('');
-  const days14 = (s.fpDays || []).filter((r) => r.day >= addDays(today, -13));
-  const sleepPct = days14.length ? Math.round(100 * days14.filter((r) => r.sleep_ok).length / 14) : 0;
+  const from14 = start > addDays(today, -13) ? start : addDays(today, -13);
+  const span = Math.max(1, Math.round((new Date(today) - new Date(from14)) / 864e5) + 1);
+  const days14 = (s.fpDays || []).filter((r) => r.day >= from14 && r.day <= today);
+  const sleepPct = Math.round(100 * days14.filter((r) => r.sleep_ok).length / span);
   const moveN = days14.filter((r) => r.move).length;
   const debtNow = (s.debts || []).filter((d) => d.is_active).reduce((a, d) => a + +d.balance, 0);
   const booksDone = (s.fpItems || []).filter((i) => i.status === 'done' && i.kind === 'book').length;
@@ -50,16 +54,16 @@ function PlanTab() {
 
   return (
     <>
-      <div className="sec-title"><span>Останні 8 тижнів</span><span className="muted small">бали з 28</span></div>
+      <div className="sec-title"><span>Тижні програми</span><span className="muted small">бали з 28</span></div>
       <div className="card">
-        <div className="wbars">
+        <div className="wbars" style={{ gridTemplateColumns: `repeat(${Math.max(hist.length, 4)}, 1fr)` }}>
           {hist.map((w) => (
             <div key={w.week} className="wb"><div className="col"><i style={{ height: `${(w.score / 28) * 100}%` }} /></div><b>{w.score}</b><span>{new Date(w.week + 'T12:00:00').toLocaleDateString('uk-UA', { day: 'numeric', month: 'numeric' })}</span></div>
           ))}
         </div>
         <div className="grid3 mt">
-          <div className="kpi"><div className="l">Сон 14 дн</div><div className="v">{sleepPct}%</div></div>
-          <div className="kpi"><div className="l">Рух 14 дн</div><div className="v">{moveN}×</div></div>
+          <div className="kpi"><div className="l">Сон {span} дн</div><div className="v">{sleepPct}%</div></div>
+          <div className="kpi"><div className="l">Рух {span} дн</div><div className="v">{moveN}×</div></div>
           <div className="kpi"><div className="l">Книжок</div><div className="v">{booksDone}</div></div>
         </div>
       </div>
@@ -99,7 +103,7 @@ function PlanTab() {
     </>
   );
 }
-const fmtD = (d) => new Date(d + 'T12:00:00').toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', year: '2-digit' });
+const fmtD = (d) => { const [y, m, dd] = d.split('-'); return `${+dd}.${m}.${y.slice(2)}`; };
 function Goal({ label, now, goal, pct }) {
   return (
     <div style={{ marginBottom: 10 }}>
@@ -145,15 +149,16 @@ function LearnTab({ focus }) {
           <div key={t.k} id={`tr-${t.k}`} className="card track" style={{ borderLeft: `4px solid ${t.color}` }}>
             <div className="between" onClick={() => setOpen(isOpen ? null : t.k)} style={{ cursor: 'pointer' }}>
               <div className="row"><span style={{ fontSize: 22 }}>{t.icon}</span><div><b>{t.name}</b><div className="muted small">{t.when}</div></div></div>
-              <div className="row"><span className="tag grey">{done}/{items.length}</span><Icon n={isOpen ? 'left' : 'right'} size={18} /></div>
+              <div className="row"><span className="tag grey">{done}/{items.length}</span><span style={{ display: 'inline-flex', transform: isOpen ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}><Icon n="right" size={18} /></span></div>
             </div>
             {isOpen && (<>
               <button className="btn pri block mt" disabled={!!busy} onClick={() => newLesson(t.k)}>{busy === t.k ? 'Claude готує урок… (~30 с)' : '✨ Новий урок від Claude'}</button>
-              {lessons.length > 0 && <div className="mt">{lessons.slice(0, 5).map((l) => (
+              {lessons.length > 0 && <div className="mt"><div className="f">Уроки</div>{lessons.slice(0, 5).map((l) => (
                 <div key={l.id} className="list-row" onClick={() => setLesson(l)} style={{ cursor: 'pointer' }}>
                   <span>{l.status === 'checked' ? '✅' : '📝'}</span><div className="grow ellipsis">{l.topic}</div><span className="muted small">{new Date(l.created_at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' })}</span>
                 </div>))}</div>}
               <div className="mt">
+                <div className="f">Матеріали · тапни статус, щоб змінити</div>
                 {items.map((it) => (
                   <div key={it.id} className="list-row">
                     <span>{KIND[it.kind] || '•'}</span>
