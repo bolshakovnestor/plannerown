@@ -1,1 +1,0 @@
-if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/plannerown/v2/sw.js', { scope: '/plannerown/v2/' })})}
