@@ -77,3 +77,19 @@ alter table public.params
   add column if not exists last_fp_prompt date,
   add column if not exists last_fp_sleep date,
   add column if not exists last_fp_weekly date;
+
+-- Щоденник опрацювання книжок/курсів (чат із Claude) + конспект
+create table if not exists public.fp_study (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  item_id uuid not null references public.fp_items on delete cascade,
+  role text not null check (role in ('user','assistant')),
+  content text not null,
+  day date not null default current_date,
+  created_at timestamptz not null default now()
+);
+alter table public.fp_study enable row level security;
+drop policy if exists own_rows on public.fp_study;
+create policy own_rows on public.fp_study for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create index if not exists fp_study_item on public.fp_study (item_id, created_at);
+alter table public.fp_items add column if not exists summary text, add column if not exists summary_at timestamptz;

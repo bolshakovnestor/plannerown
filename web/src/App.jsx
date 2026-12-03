@@ -12,10 +12,11 @@ import Forecast from './pages/Forecast.jsx';
 import Claude from './pages/Claude.jsx';
 import Settings from './pages/Settings.jsx';
 import Grow from './pages/Grow.jsx';
+import Study from './pages/Study.jsx';
 
 const LEFT = [['today', 'Сьогодні', 'today'], ['plan', 'План', 'plan']];
 const RIGHT = [['grow', 'Ріст', 'grow'], ['money', 'Гроші', 'money']];
-const PARENT = { forecast: 'money', memory: 'today', settings: 'today', claude: 'today' };
+const PARENT = { forecast: 'money', memory: 'today', settings: 'today', claude: 'today', study: 'grow' };
 const useHash = () => {
   const get = () => (window.location.hash.replace('#', '').split('?')[0] || 'today');
   const [h, setH] = useState(get);
@@ -44,17 +45,17 @@ function Shell() {
   }, [s.ready, s.debts]); // eslint-disable-line
   if (!s.ready || !s.params) return <div className="login"><div className="muted">Завантаження…</div></div>;
   const page = tab === 'capture' ? 'today' : tab;
-  const Page = { today: Today, plan: Plan, grow: Grow, money: Money, forecast: Forecast, claude: Claude, settings: Settings, memory: Memory }[page] || Today;
+  const Page = { today: Today, plan: Plan, grow: Grow, study: Study, money: Money, forecast: Forecast, claude: Claude, settings: Settings, memory: Memory }[page] || Today;
   const active = PARENT[page] || page;
   const Btn = ([k, label, icon]) => <button key={k} className={active === k ? 'on' : ''} onClick={() => go(k)}><Icon n={icon} />{label}</button>;
   return (
     <>
       <div className="app"><Page key={page} go={go} /></div>
-      <nav className="nav"><div className="nav-in v2">
+      {page !== 'study' && <nav className="nav"><div className="nav-in v2">
         {LEFT.map(Btn)}
         <button className="mic-btn" onClick={() => s.openCapture()} aria-label="Сказати або записати"><Icon n="mic" /></button>
         {RIGHT.map(Btn)}
-      </div></nav>
+      </div></nav>}
       {s.capture && <Capture />}
       {s.party && <Celebrate party={s.party} onClose={s.closeParty} />}
       {s.toast && <div className={`toast ${s.toast.kind === 'err' ? 'err' : ''}`}>{s.toast.msg}</div>}

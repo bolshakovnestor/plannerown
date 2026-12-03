@@ -129,6 +129,16 @@ export default function Today({ go }) {
         </div>
       </div>
 
+      {(s.fpItems || []).filter((i) => i.status === 'doing').slice(0, 2).map((it) => (
+        <div key={it.id} className="card block-card" onClick={() => go(`study?id=${it.id}`)}>
+          <div className="row">
+            <span style={{ fontSize: 24 }}>🎧</span>
+            <div className="grow" style={{ minWidth: 0 }}><div className="muted small">Щоденник опрацювання</div><b className="ellipsis" style={{ display: 'block' }}>{it.title}</b></div>
+            <Icon n="mic" size={20} />
+          </div>
+        </div>
+      ))}
+
       {growTasks.length > 0 && (<>
         <div className="sec-title"><span>Завдання тижня</span><span className="muted small">{growTasks.filter((t) => t.status === 'done').length}/{growTasks.length}</span></div>
         <div className="card">{growTasks.map((t) => <TaskRow key={t.id} t={t} onOpen={setEdit} showDate={t.due_date !== today} />)}</div>

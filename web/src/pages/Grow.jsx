@@ -8,7 +8,7 @@ import { PHASES, TRACKS, trackOf, phaseOf, weeksHistory, dayScore, phqLabel, mon
 const TABS = [['plan', 'Програма'], ['learn', 'Навчання'], ['zh', 'Китайська'], ['review', 'Огляди']];
 const query = () => new URLSearchParams(window.location.hash.split('?')[1] || '');
 
-export default function Grow() {
+export default function Grow({ go }) {
   const q = query();
   const [tab, setTab] = useState(q.get('learn') ? 'learn' : q.get('tab') || localStorage.getItem('grow-tab') || 'plan');
   useEffect(() => { localStorage.setItem('grow-tab', tab); }, [tab]);
@@ -19,7 +19,7 @@ export default function Grow() {
         {TABS.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === 'plan' && <PlanTab />}
-      {tab === 'learn' && <LearnTab focus={q.get('learn')} />}
+      {tab === 'learn' && <LearnTab focus={q.get('learn')} go={go} />}
       {tab === 'zh' && <ChineseTab />}
       {tab === 'review' && <ReviewTab />}
     </>
@@ -118,7 +118,7 @@ const STATUS = { todo: ['Не почато', 'grey'], doing: ['В процесі
 const NEXT = { todo: 'doing', doing: 'done', done: 'todo' };
 const KIND = { book: '📖', course: '🎓', exam: '🎯', practice: '✍️' };
 
-function LearnTab({ focus }) {
+function LearnTab({ focus, go }) {
   const s = useStore();
   const [open, setOpen] = useState(focus || null);
   const [busy, setBusy] = useState(null);
@@ -138,8 +138,20 @@ function LearnTab({ focus }) {
     if (st === 'done') s.celebrate('Готово!', `«${it.title}» — закрито.`, it.kind === 'book' ? '📚' : '🎯');
   };
 
+  const doing = (s.fpItems || []).filter((i) => i.status === 'doing');
   return (
     <>
+      {doing.length > 0 && (<>
+        <div className="sec-title"><span>Зараз опрацьовую</span></div>
+        {doing.map((it) => (
+          <button key={it.id} className="card now-item" onClick={() => go(`study?id=${it.id}`)}>
+            <span style={{ fontSize: 26 }}>{trackOf(it.track).icon}</span>
+            <div className="grow" style={{ textAlign: 'left', minWidth: 0 }}><b className="ellipsis" style={{ display: 'block' }}>{it.title}</b><span className="muted small">{it.author || trackOf(it.track).name} · запис дня 🎙</span></div>
+            <Icon n="right" size={18} />
+          </button>
+        ))}
+        <div className="sec-title"><span>Усі треки</span></div>
+      </>)}
       {TRACKS.map((t) => {
         const items = (s.fpItems || []).filter((i) => i.track === t.k);
         const lessons = (s.fpLessons || []).filter((l) => l.track === t.k);
@@ -158,13 +170,13 @@ function LearnTab({ focus }) {
                   <span>{l.status === 'checked' ? '✅' : '📝'}</span><div className="grow ellipsis">{l.topic}</div><span className="muted small">{new Date(l.created_at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' })}</span>
                 </div>))}</div>}
               <div className="mt">
-                <div className="f">Матеріали · тапни статус, щоб змінити</div>
+                <div className="f">Матеріали · тапни назву — щоденник</div>
                 {items.map((it) => (
                   <div key={it.id} className="list-row">
                     <span>{KIND[it.kind] || '•'}</span>
-                    <div className="grow" onClick={() => setItem(it)} style={{ cursor: 'pointer' }}>
+                    <div className="grow" onClick={() => go(`study?id=${it.id}`)} style={{ cursor: 'pointer' }}>
                       <div className={it.status === 'done' ? 'muted' : ''}>{it.title}</div>
-                      {it.author && <div className="muted small">{it.author}{it.phase > 1 ? ` · фаза ${it.phase}` : ''}</div>}
+                      <div className="muted small">{[it.author, it.summary ? '📓 є конспект' : '', it.phase > 1 ? `фаза ${it.phase}` : ''].filter(Boolean).join(' · ') || 'Відкрити щоденник'}</div>
                     </div>
                     <button className={`tag ${STATUS[it.status][1]}`} style={{ border: 0, cursor: 'pointer' }} onClick={() => cycle(it)}>{STATUS[it.status][0]}</button>
                   </div>

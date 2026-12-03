@@ -259,3 +259,10 @@ html, body { forced-color-adjust: none; }
 .zh-card .py { font-size: 20px; color: var(--accent); margin-top: 8px; }
 .zh-card .tr { font-size: 17px; margin-top: 4px; }
 div.f { font-size: 11px; color: var(--ink3); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; margin: 6px 0 2px; }
+.study-top { gap: 4px; align-items: center; }
+.day-sep { display: flex; align-items: center; gap: 10px; margin: 16px 0 6px; color: var(--ink3); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.day-sep::before, .day-sep::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.study-empty { text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 22px 18px; }
+.composer .in.col { flex-direction: column; align-items: stretch; gap: 0; }
+.now-item { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; cursor: pointer; font: inherit; color: inherit; }
+.composer.nonav { bottom: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }

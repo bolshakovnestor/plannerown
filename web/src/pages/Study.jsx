@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from '../lib/store.jsx';
+import { sb, grow } from '../lib/supa.js';
+import { Icon, Md, Sheet } from '../ui.jsx';
+import { useSpeech } from '../components/Capture.jsx';
+import { trackOf } from '../lib/program.js';
+import { todayStr, addDays } from '../lib/util.js';
+
+const QUICK = [
+  ['❓ Перевір мене', 'quiz'],
+  ['🛠 Як застосувати', 'apply'],
+  ['📋 Підсумуй', 'summary'],
+];
+const STATUS = { todo: 'Не почато', doing: 'В процесі', done: 'Готово' };
+
+const dayLabel = (d) => (d === todayStr() ? 'Сьогодні' : d === addDays(todayStr(), -1) ? 'Вчора'
+  : new Date(d + 'T12:00:00').toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'long' }));
+
+export default function Study({ go }) {
+  const s = useStore();
+  const id = new URLSearchParams(window.location.hash.split('?')[1] || '').get('id');
+  const item = (s.fpItems || []).find((i) => i.id === id);
+  const [msgs, setMsgs] = useState(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState('log');
+  const [edit, setEdit] = useState(false);
+  const end = useRef(null);
+  const sp = useSpeech((t) => setText((x) => (x ? x + ' ' : '') + t), (m) => s.flash(m, 'err'));
+
+  const load = async () => {
+    const { data } = await sb.from('fp_study').select('*').eq('item_id', id).order('created_at').limit(300);
+    setMsgs(data || []);
+  };
+  useEffect(() => { if (id) load(); }, [id]); // eslint-disable-line
+  useEffect(() => { if (tab === 'log') end.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs?.length, busy, tab]);
+
+  if (!item) return (<><div className="top"><button className="btn ghost" onClick={() => go('grow?tab=learn')}><Icon n="left" />Назад</button></div><div className="card muted">Матеріал не знайдено.</div></>);
+
+  const t = trackOf(item.track);
+  const days = new Set((msgs || []).filter((m) => m.role === 'user').map((m) => m.day)).size;
+  const wroteToday = (msgs || []).some((m) => m.role === 'user' && m.day === todayStr());
+
+  const send = async (mode = 'entry') => {
+    const body = text.trim();
+    if (mode === 'entry' && !body) return;
+    sp.stop(); setBusy(true);
+    const shown = mode === 'entry' ? body : QUICK.find((q) => q[1] === mode)[0];
+    setMsgs((m) => [...(m || []), { id: 'tmp' + Date.now(), role: 'user', content: shown, day: todayStr() }]);
+    if (mode === 'entry') setText('');
+    try {
+      await grow('study', { item_id: id, text: body, mode });
+      await Promise.all([load(), s.reload(['fpItems', 'fpDays'])]);
+    } catch (e) { s.flash(e.message, 'err'); await load(); if (mode === 'entry') setText(body); }
+    setBusy(false);
+  };
+
+  // Групування записів за днями
+  const groups = [];
+  for (const m of msgs || []) {
+    const g = groups[groups.length - 1];
+    if (!g || g.day !== m.day) groups.push({ day: m.day, items: [m] }); else g.items.push(m);
+  }
+
+  return (
+    <>
+      <div className="top study-top">
+        <button className="btn ghost" onClick={() => go('grow?tab=learn')} aria-label="Назад"><Icon n="left" /></button>
+        <div className="grow" style={{ minWidth: 0 }}>
+          <div className="ellipsis" style={{ fontWeight: 700, fontSize: 18 }}>{item.title}</div>
+          <div className="muted small ellipsis">{t.icon} {item.author || t.name} · {STATUS[item.status]} · днів: {days}</div>
+        </div>
+        <button className="btn ghost" onClick={() => setEdit(true)} aria-label="Налаштування матеріалу"><Icon n="gear" size={20} /></button>
+      </div>
+
+      <div className="seg seg-wide" style={{ marginBottom: 12 }}>
+        <button className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>Щоденник</button>
+        <button className={tab === 'sum' ? 'on' : ''} onClick={() => setTab('sum')}>Конспект</button>
+      </div>
+
+      {tab === 'sum' && (
+        <div style={{ paddingBottom: 30 }}>
+          <div className="card lesson">
+            {item.summary ? <Md text={item.summary} /> : <div className="muted">Конспект з'явиться після першого запису. Claude оновлює його після кожної розмови.</div>}
+            {item.summary_at && <div className="muted small mt">Оновлено {new Date(item.summary_at).toLocaleString('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
+          </div>
+          {item.notes && <div className="card"><div className="f">Мої нотатки</div><div style={{ whiteSpace: 'pre-wrap' }}>{item.notes}</div></div>}
+          <button className="btn block" onClick={() => send('quiz').then(() => setTab('log'))} disabled={busy || !item.summary}>❓ Перевір мене за конспектом</button>
+        </div>
+      )}
+
+      {tab === 'log' && (
+        <div style={{ paddingBottom: 110 }}>
+          {msgs && !msgs.length && (
+            <div className="card study-empty">
+              <div style={{ fontSize: 30 }}>🎧</div>
+              <b>Послухав — розкажи</b>
+              <div className="small muted">Натисни мікрофон і своїми словами перекажи, що запам'ятав і що зачепило. Claude поправить, якщо щось зрозумів не так, зв'яже з твоїм життям і поставить питання. Конспект збиратиметься сам.</div>
+            </div>
+          )}
+          {groups.map((g) => (
+            <div key={g.day}>
+              <div className="day-sep"><span>{dayLabel(g.day)}</span></div>
+              {g.items.map((m) => <div key={m.id} className={`msg ${m.role}`}>{m.role === 'user' ? m.content : <Md text={m.content} />}</div>)}
+            </div>
+          ))}
+          {busy && <div className="msg assistant muted">Claude читає й думає…</div>}
+          <div ref={end} />
+        </div>
+      )}
+
+      {tab === 'log' && (
+        <div className="composer nonav"><div className="in col">
+          {!busy && !text && (msgs || []).length > 0 && (
+            <div className="chips" style={{ marginBottom: 6 }}>
+              {QUICK.map(([l, mode]) => <button key={mode} className="chip" onClick={() => send(mode)}>{l}</button>)}
+            </div>
+          )}
+          <div className="in">
+            {sp.supported && <button className={`btn ${sp.rec ? 'pri' : ''}`} style={{ height: 48, width: 48, padding: 0, flex: 'none', ...(sp.rec ? { background: 'var(--bad)', borderColor: 'var(--bad)' } : null) }} disabled={sp.busy || busy} onClick={() => (sp.rec ? sp.stop() : sp.start())} aria-label="Надиктувати"><Icon n="mic" size={22} /></button>}
+            <textarea className="input" rows={1} value={text + (sp.interim ? ' ' + sp.interim : '')}
+              placeholder={sp.status || (wroteToday ? 'Відповідай або додай ще…' : 'Що сьогодні запам\'ятав?')}
+              onChange={(e) => setText(e.target.value)} />
+            <button className="btn pri" style={{ height: 48, flex: 'none' }} disabled={busy || !text.trim() || sp.rec || sp.busy} onClick={() => send()} aria-label="Надіслати"><Icon n="send" size={18} /></button>
+          </div>
+        </div></div>
+      )}
+
+      {edit && <ItemEdit item={item} onClose={() => setEdit(false)} />}
+    </>
+  );
+}
+
+function ItemEdit({ item, onClose }) {
+  const s = useStore();
+  const [f, setF] = useState({ title: item.title, author: item.author || '', status: item.status, progress: item.progress || 0, notes: item.notes || '' });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async () => {
+    const st = f.status;
+    await s.update('fp_items', item.id, { ...f, progress: Number(f.progress) || 0, done_at: st === 'done' ? (item.done_at || new Date().toISOString()) : null }, 'fpItems');
+    if (st === 'done' && item.status !== 'done') s.celebrate('Опрацьовано!', `«${item.title}» — закрито.`, '📚');
+    onClose();
+  };
+  return (
+    <Sheet title="Матеріал" onClose={onClose}>
+      <div className="field"><label className="f">Назва</label><input className="input" value={f.title} onChange={set('title')} /></div>
+      <div className="grid2">
+        <div className="field"><label className="f">Автор</label><input className="input" value={f.author} onChange={set('author')} /></div>
+        <div className="field"><label className="f">Статус</label><select className="input" value={f.status} onChange={set('status')}>
+          <option value="todo">Не почато</option><option value="doing">В процесі</option><option value="done">Готово</option></select></div>
+      </div>
+      <div className="field"><label className="f">Прогрес: {f.progress}%</label><input type="range" className="slider" min="0" max="100" step="5" value={f.progress} onChange={set('progress')} /></div>
+      <div className="field"><label className="f">Мої нотатки й цитати</label><textarea className="input" rows={5} value={f.notes} onChange={set('notes')} /></div>
+      <div className="row"><button className="btn pri grow" onClick={save}>Зберегти</button>
+        <button className="btn danger" onClick={async () => { if (confirm('Видалити матеріал разом зі щоденником?')) { await s.remove('fp_items', item.id, 'fpItems'); onClose(); window.location.hash = 'grow?tab=learn'; } }}><Icon n="trash" size={18} /></button></div>
+    </Sheet>
+  );
+}
