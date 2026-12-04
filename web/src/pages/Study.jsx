@@ -21,12 +21,25 @@ export default function Study({ go }) {
   const id = new URLSearchParams(window.location.hash.split('?')[1] || '').get('id');
   const item = (s.fpItems || []).find((i) => i.id === id);
   const [msgs, setMsgs] = useState(null);
-  const [text, setText] = useState('');
+  const draftKey = `study-draft-${id}`;
+  const [text, setTextRaw] = useState(() => { try { return localStorage.getItem(draftKey) || ''; } catch { return ''; } });
+  const setText = (v) => setTextRaw((prev) => {
+    const nv = typeof v === 'function' ? v(prev) : v;
+    try { if (nv) localStorage.setItem(draftKey, nv); else localStorage.removeItem(draftKey); } catch { /* */ }
+    return nv;
+  });
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState('log');
   const [edit, setEdit] = useState(false);
   const end = useRef(null);
-  const sp = useSpeech((t) => setText((x) => (x ? x + ' ' : '') + t), (m) => s.flash(m, 'err'));
+  const sendRef = useRef(null);
+  const textRef = useRef(text); textRef.current = text;
+  // Голос: розпізнали → одразу відправляємо (разом із тим, що вже було в полі)
+  const sp = useSpeech((t) => {
+    const full = (textRef.current ? textRef.current + ' ' : '') + t;
+    setText(full);
+    sendRef.current?.('entry', full);
+  }, (m) => s.flash(m, 'err'), { via: 'grow', maxSec: 600 });
 
   const load = async () => {
     const { data } = await sb.from('fp_study').select('*').eq('item_id', id).order('created_at').limit(300);
@@ -41,8 +54,9 @@ export default function Study({ go }) {
   const days = new Set((msgs || []).filter((m) => m.role === 'user').map((m) => m.day)).size;
   const wroteToday = (msgs || []).some((m) => m.role === 'user' && m.day === todayStr());
 
-  const send = async (mode = 'entry') => {
-    const body = text.trim();
+  const send = async (mode = 'entry', override) => {
+    const body = (override ?? text).trim();
+    if (busy) return;
     if (mode === 'entry' && !body) return;
     sp.stop(); setBusy(true);
     const shown = mode === 'entry' ? body : QUICK.find((q) => q[1] === mode)[0];
@@ -56,6 +70,7 @@ export default function Study({ go }) {
     } catch (e) { s.flash(e.message, 'err'); await load(); if (mode === 'entry') setText(body); }
     setBusy(false);
   };
+  sendRef.current = send;
 
   // Групування записів за днями
   const groups = [];
@@ -118,10 +133,13 @@ export default function Study({ go }) {
 
       {tab === 'log' && (
         <div className="composer nonav"><div className="in col">
-          {!busy && !text && (msgs || []).length > 0 && (
+          {!busy && !text && !sp.failed && (msgs || []).length > 0 && (
             <div className="chips" style={{ marginBottom: 6 }}>
               {QUICK.map(([l, mode]) => <button key={mode} className="chip" onClick={() => send(mode)}>{l}</button>)}
             </div>
+          )}
+          {sp.failed && !sp.busy && (
+            <button className="btn block" style={{ marginBottom: 6 }} onClick={sp.retry}>🔁 Розпізнати запис ще раз</button>
           )}
           <div className="in">
             {sp.supported && <button className={`btn ${sp.rec ? 'pri' : ''}`} style={{ height: 48, width: 48, padding: 0, flex: 'none', ...(sp.rec ? { background: 'var(--bad)', borderColor: 'var(--bad)' } : null) }} disabled={sp.busy || busy} onClick={() => (sp.rec ? sp.stop() : sp.start())} aria-label="Надиктувати"><Icon n="mic" size={22} /></button>}

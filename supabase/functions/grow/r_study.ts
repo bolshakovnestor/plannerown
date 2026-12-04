@@ -85,3 +85,31 @@ export async function study(db: any, uid: string, itemId: string, text: string, 
   await db.from("fp_days").upsert({ user_id: uid, day, program: true, updated_at: new Date().toISOString() }, { onConflict: "user_id,day" });
   return { reply, summary: summary || item.summary, day, progress };
 }
+
+// Розпізнавання голосу для щоденника: gpt-4o-transcribe, а якщо порожньо чи підозріло коротко — whisper-1.
+export async function transcribe(db: any, uid: string, b64: string, mimeIn: string, seconds: number) {
+  const key = Deno.env.get("OPENAI_API_KEY");
+  if (!key) throw new Error("NO_OPENAI_KEY");
+  const bin = Uint8Array.from(atob(b64 || ""), (c) => c.charCodeAt(0));
+  if (bin.length < 1000) return { text: "" };
+  const mime = String(mimeIn || "audio/webm").split(";")[0];
+  const ext = mime.includes("mp4") ? "mp4" : mime.includes("ogg") ? "ogg" : mime.includes("wav") ? "wav" : "webm";
+  const secs = Math.max(1, Number(seconds) || bin.length / 4000);
+  let best = "", lastErr = "";
+  for (const model of ["gpt-4o-transcribe", "whisper-1"]) {
+    const fd = new FormData();
+    fd.append("file", new Blob([bin], { type: mime }), `voice.${ext}`);
+    fd.append("model", model);
+    fd.append("language", "uk");
+    const r = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { lastErr = j?.error?.message || `HTTP ${r.status}`; console.log("transcribe fail", model, lastErr); if (r.status === 401 || r.status === 429) break; continue; }
+    await db.from("ai_usage").insert({ user_id: uid, model, input_tokens: 0, output_tokens: 0, cost_usd: (secs / 60) * 0.006 });
+    const text = String(j.text || "").trim();
+    console.log("transcribe", model, `${secs}s`, `${bin.length}B`, `${text.length} chars`);
+    if (text.length > best.length) best = text;
+    if (best.length >= secs * 3) break; // нормальна мова ~10–15 символів/с; менше 3/с — пробуємо другу модель
+  }
+  if (!best && lastErr) throw new Error(lastErr);
+  return { text: best };
+}

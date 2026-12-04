@@ -1,6 +1,6 @@
 // «Ріст»: програма вільної людини — уроки Claude, перевірка відповідей, китайські картки, тижневий огляд.
 import { admin, json, cors, userFromReq, claude, monthSpendUSD, localNow, MODEL_FAST, MODEL_DEEP } from "./lite.ts";
-import { study } from "./r_study.ts";
+import { study, transcribe } from "./r_study.ts";
 
 export const TRACKS: Record<string, { name: string; brief: string }> = {
   core: { name: "Ядро «Свобода»", brief: "Філософія свободи: стоїки (Епіктет), Франкл, К. С. Льюїс, ап. Павло (Галатам 5), Августин, Мілль, Монтень, Достоєвський. Поєднання християнського розуміння свободи зі світським. Практичне застосування до життя 22-річного інженера." },
@@ -147,6 +147,7 @@ export async function appHandler(req: Request): Promise<Response> {
   try {
     if (body.action === "lesson") return json({ lesson: await makeLesson(db, uid, body.track, body.wish || "") });
     if (body.action === "study") return json(await study(db, uid, String(body.item_id), String(body.text || ""), String(body.mode || "entry")));
+    if (body.action === "transcribe") return json(await transcribe(db, uid, String(body.audio || ""), String(body.mime || ""), Number(body.seconds) || 0));
     if (body.action === "check") return json(await checkAnswer(db, uid, body.id, String(body.answer || "")));
     if (body.action === "cards") return json(await makeCards(db, uid, String(body.topic || ""), Math.min(20, Math.max(3, Number(body.n) || 10))));
     if (body.action === "weekly") {

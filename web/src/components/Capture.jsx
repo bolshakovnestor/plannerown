@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../lib/store.jsx';
-import { fn } from '../lib/supa.js';
+import { fn, grow } from '../lib/supa.js';
 import { Icon } from '../ui.jsx';
 import { todayStr, prettyDate } from '../lib/util.js';
 
@@ -11,7 +11,9 @@ let serverOK = true; // false, якщо на сервері немає ключ�
 const toB64 = (blob) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.readAsDataURL(blob); });
 
 /** Голос: запис аудіо → серверне розпізнавання (Whisper/gpt-4o). Запасний варіант — розпізнавання браузера. */
-export function useSpeech(onText, onError) {
+export function useSpeech(onText, onError, opts = {}) {
+  const maxSec = opts.maxSec || 180;
+  const [failed, setFailed] = useState(false);
   const [rec, setRec] = useState(false);
   const [busy, setBusy] = useState(false);
   const [secs, setSecs] = useState(0);
@@ -35,8 +37,25 @@ export function useSpeech(onText, onError) {
     run(); setRec(true); return true;
   };
 
+  const recognize = async () => {
+    const last = r.current.last;
+    if (!last) return;
+    setBusy(true); setFailed(false);
+    try {
+      const body = { audio: await toB64(last.blob), mime: last.blob.type, seconds: last.seconds };
+      const out = opts.via === 'grow' ? await grow('transcribe', body) : await fn('assistant', { action: 'transcribe', ...body });
+      if (out.text) { r.current.last = null; cb.current.onText(out.text); }
+      else { setFailed(true); cb.current.onError?.('Не розпізнав мову в записі. Натисни «Розпізнати ще раз» або надиктуй знову.'); }
+    } catch (e) {
+      if (String(e.message).includes('NO_OPENAI_KEY')) { serverOK = false; cb.current.onError?.('Немає ключа OPENAI_API_KEY — поки що голос браузера. Надиктуй ще раз.'); }
+      else { setFailed(true); cb.current.onError?.('Розпізнавання не вдалося: ' + e.message + '. Запис збережено — натисни «Розпізнати ще раз».'); }
+    }
+    setBusy(false);
+  };
+
   const start = async () => {
     if (rec || busy) return;
+    r.current.last = null; setFailed(false);
     if (!serverOK || !CAN_REC) return startBrowser();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -49,21 +68,14 @@ export function useSpeech(onText, onError) {
         clearInterval(r.current.timer); setRec(false);
         const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
         const seconds = Math.round((Date.now() - r.current.t0) / 1000);
-        if (blob.size < 1500) return;
-        setBusy(true);
-        try {
-          const out = await fn('assistant', { action: 'transcribe', audio: await toB64(blob), mime: blob.type, seconds });
-          if (out.text) cb.current.onText(out.text);
-        } catch (e) {
-          if (String(e.message).includes('NO_OPENAI_KEY')) { serverOK = false; cb.current.onError?.('Немає ключа OPENAI_API_KEY — поки що голос браузера. Надиктуй ще раз.'); }
-          else cb.current.onError?.(e.message);
-        }
-        setBusy(false);
+        if (blob.size < 1500) { cb.current.onError?.('Запис порожній — мікрофон нічого не записав'); return; }
+        r.current.last = { blob, seconds };
+        await recognize();
       };
       r.current.mr = mr; r.current.t0 = Date.now(); setSecs(0);
       r.current.timer = setInterval(() => {
         const sec = Math.round((Date.now() - r.current.t0) / 1000); setSecs(sec);
-        if (sec >= 180) mr.stop();
+        if (sec >= maxSec) mr.stop();
       }, 500);
       mr.start(1000); setRec(true);
     } catch (e) {
@@ -79,7 +91,7 @@ export function useSpeech(onText, onError) {
   useEffect(() => () => { r.current.want = false; try { r.current.sr?.abort(); } catch { /* */ } if (r.current.mr?.state === 'recording') r.current.mr.stop(); clearInterval(r.current.timer); }, []);
   const mmss = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
   const status = busy ? 'Розпізнаю…' : rec ? (serverOK && CAN_REC ? `Запис ${mmss} · натисни, щоб завершити` : 'Слухаю…') : '';
-  return { supported: CAN_REC || !!SR, rec, busy, interim, status, start, stop };
+  return { supported: CAN_REC || !!SR, rec, busy, interim, status, start, stop, failed, retry: recognize };
 }
 
 const ICON = { task: '📅', expense: '💸', income: '💰', habit: '✅', date: '🎂', fact: '🧠', debt_payment: '🏦', shift: '🚕' };
