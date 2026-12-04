@@ -32,14 +32,16 @@ export default function Study({ go }) {
   const [tab, setTab] = useState('log');
   const [edit, setEdit] = useState(false);
   const end = useRef(null);
-  const sendRef = useRef(null);
-  const textRef = useRef(text); textRef.current = text;
-  // Голос: розпізнали → одразу відправляємо (разом із тим, що вже було в полі)
-  const sp = useSpeech((t) => {
-    const full = (textRef.current ? textRef.current + ' ' : '') + t;
-    setText(full);
-    sendRef.current?.('entry', full);
-  }, (m) => s.flash(m, 'err'), { via: 'grow', maxSec: 600 });
+  // Чернетки: кожен надиктований шматок — окрема «бульбашка», яку можна виправити; надсилаються разом за кнопкою
+  const dKey = `study-drafts-${id}`;
+  const [drafts, setDraftsRaw] = useState(() => { try { return JSON.parse(localStorage.getItem(dKey) || '[]'); } catch { return []; } });
+  const setDrafts = (v) => setDraftsRaw((prev) => {
+    const nv = typeof v === 'function' ? v(prev) : v;
+    try { if (nv.length) localStorage.setItem(dKey, JSON.stringify(nv)); else localStorage.removeItem(dKey); } catch { /* */ }
+    return nv;
+  });
+  const addDraft = (t) => { const v = String(t || '').trim(); if (v) setDrafts((d) => [...d, { id: Date.now() + Math.random(), text: v }]); };
+  const sp = useSpeech(addDraft, (m) => s.flash(m, 'err'), { via: 'grow', maxSec: 600 });
 
   const load = async () => {
     const { data } = await sb.from('fp_study').select('*').eq('item_id', id).order('created_at').limit(300);
@@ -54,23 +56,27 @@ export default function Study({ go }) {
   const days = new Set((msgs || []).filter((m) => m.role === 'user').map((m) => m.day)).size;
   const wroteToday = (msgs || []).some((m) => m.role === 'user' && m.day === todayStr());
 
-  const send = async (mode = 'entry', override) => {
-    const body = (override ?? text).trim();
+  const pending = [...drafts.map((d) => d.text.trim()), text.trim()].filter(Boolean);
+  const send = async (mode = 'entry') => {
     if (busy) return;
+    const body = mode === 'entry' ? pending.join('\n\n') : '';
     if (mode === 'entry' && !body) return;
     sp.stop(); setBusy(true);
     const shown = mode === 'entry' ? body : QUICK.find((q) => q[1] === mode)[0];
     setMsgs((m) => [...(m || []), { id: 'tmp' + Date.now(), role: 'user', content: shown, day: todayStr() }]);
-    if (mode === 'entry') setText('');
+    const saved = { drafts, text };
+    if (mode === 'entry') { setDrafts([]); setText(''); }
     try {
       const r = await grow('study', { item_id: id, text: body, mode });
       if (r?.progress && (r.progress.done_min !== (item.done_min || 0) || r.progress.progress !== (item.progress || 0)))
         s.flash(r.progress.total_min ? `Прогрес: ${hm(r.progress.done_min)} з ${hm(r.progress.total_min)} · ${r.progress.progress}%` : `Прогрес: ${r.progress.progress}%`);
       await Promise.all([load(), s.reload(['fpItems', 'fpDays'])]);
-    } catch (e) { s.flash(e.message, 'err'); await load(); if (mode === 'entry') setText(body); }
+    } catch (e) {
+      s.flash(e.message + ' — чернетки повернув, спробуй ще раз', 'err'); await load();
+      if (mode === 'entry') { setDrafts(saved.drafts); setText(saved.text); }
+    }
     setBusy(false);
   };
-  sendRef.current = send;
 
   // Групування записів за днями
   const groups = [];
@@ -126,6 +132,16 @@ export default function Study({ go }) {
               {g.items.map((m) => <div key={m.id} className={`msg ${m.role}`}>{m.role === 'user' ? m.content : <Md text={m.content} />}</div>)}
             </div>
           ))}
+          {drafts.length > 0 && <div className="day-sep"><span>Чернетка · ще не надіслано</span></div>}
+          {drafts.map((d, i) => (
+            <div key={d.id} className="msg user draft">
+              <textarea className="draft-in" rows={Math.min(12, Math.max(2, Math.ceil(d.text.length / 34)))} value={d.text}
+                onChange={(e) => setDrafts((all) => all.map((x) => (x.id === d.id ? { ...x, text: e.target.value } : x)))} />
+              <div className="draft-bar"><span>{i + 1}/{drafts.length} · тапни, щоб виправити</span>
+                <button onClick={() => setDrafts((all) => all.filter((x) => x.id !== d.id))} aria-label="Видалити шматок"><Icon n="trash" size={15} /></button></div>
+            </div>
+          ))}
+          {sp.busy && <div className="msg user draft muted">Розпізнаю запис…</div>}
           {busy && <div className="msg assistant muted">Claude читає й думає…</div>}
           <div ref={end} />
         </div>
@@ -133,7 +149,12 @@ export default function Study({ go }) {
 
       {tab === 'log' && (
         <div className="composer nonav"><div className="in col">
-          {!busy && !text && !sp.failed && (msgs || []).length > 0 && (
+          {pending.length > 0 && !busy && (
+            <button className="btn pri block" style={{ marginBottom: 6 }} disabled={sp.rec || sp.busy} onClick={() => send()}>
+              <Icon n="send" size={18} /> Надіслати Claude{pending.length > 1 ? ` · ${pending.length} частини` : ''}
+            </button>
+          )}
+          {!busy && !pending.length && !sp.failed && !sp.busy && !sp.rec && (msgs || []).length > 0 && (
             <div className="chips" style={{ marginBottom: 6 }}>
               {QUICK.map(([l, mode]) => <button key={mode} className="chip" onClick={() => send(mode)}>{l}</button>)}
             </div>
@@ -144,9 +165,9 @@ export default function Study({ go }) {
           <div className="in">
             {sp.supported && <button className={`btn ${sp.rec ? 'pri' : ''}`} style={{ height: 48, width: 48, padding: 0, flex: 'none', ...(sp.rec ? { background: 'var(--bad)', borderColor: 'var(--bad)' } : null) }} disabled={sp.busy || busy} onClick={() => (sp.rec ? sp.stop() : sp.start())} aria-label="Надиктувати"><Icon n="mic" size={22} /></button>}
             <textarea className="input" rows={1} value={text + (sp.interim ? ' ' + sp.interim : '')}
-              placeholder={sp.status || (wroteToday ? 'Відповідай або додай ще…' : 'Що запам\'ятав і скільки хв?')}
+              placeholder={sp.status || (drafts.length ? 'Надиктуй ще або допиши…' : wroteToday ? 'Відповідай або додай ще…' : 'Що запам\'ятав і скільки хв?')}
               onChange={(e) => setText(e.target.value)} />
-            <button className="btn pri" style={{ height: 48, flex: 'none' }} disabled={busy || !text.trim() || sp.rec || sp.busy} onClick={() => send()} aria-label="Надіслати"><Icon n="send" size={18} /></button>
+            <button className="btn" style={{ height: 48, width: 48, padding: 0, flex: 'none' }} disabled={busy || !text.trim()} onClick={() => { addDraft(text); setText(''); }} aria-label="Додати до чернетки"><Icon n="plus" size={20} /></button>
           </div>
         </div></div>
       )}
