@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../lib/store.jsx';
 import { sb, grow } from '../lib/supa.js';
-import { Icon, Md, Sheet } from '../ui.jsx';
+import { Icon, Md, Sheet, Bar } from '../ui.jsx';
 import { useSpeech } from '../components/Capture.jsx';
-import { trackOf } from '../lib/program.js';
+import { trackOf, hm, parseHM } from '../lib/program.js';
 import { todayStr, addDays } from '../lib/util.js';
 
 const QUICK = [
@@ -49,7 +49,9 @@ export default function Study({ go }) {
     setMsgs((m) => [...(m || []), { id: 'tmp' + Date.now(), role: 'user', content: shown, day: todayStr() }]);
     if (mode === 'entry') setText('');
     try {
-      await grow('study', { item_id: id, text: body, mode });
+      const r = await grow('study', { item_id: id, text: body, mode });
+      if (r?.progress && (r.progress.done_min !== (item.done_min || 0) || r.progress.progress !== (item.progress || 0)))
+        s.flash(r.progress.total_min ? `Прогрес: ${hm(r.progress.done_min)} з ${hm(r.progress.total_min)} · ${r.progress.progress}%` : `Прогрес: ${r.progress.progress}%`);
       await Promise.all([load(), s.reload(['fpItems', 'fpDays'])]);
     } catch (e) { s.flash(e.message, 'err'); await load(); if (mode === 'entry') setText(body); }
     setBusy(false);
@@ -71,6 +73,11 @@ export default function Study({ go }) {
           <div className="muted small ellipsis">{t.icon} {item.author || t.name} · {STATUS[item.status]} · днів: {days}</div>
         </div>
         <button className="btn ghost" onClick={() => setEdit(true)} aria-label="Налаштування матеріалу"><Icon n="gear" size={20} /></button>
+      </div>
+
+      <div className="card" style={{ padding: '10px 14px', marginBottom: 10, cursor: 'pointer' }} onClick={() => setEdit(true)}>
+        <div className="between small"><span>🎧 {item.total_min ? `${hm(item.done_min)} з ${hm(item.total_min)}` : 'Скажи в записі тривалість, напр. «з 5:30»'}</span><b>{item.progress || 0}%</b></div>
+        <Bar value={item.progress || 0} max={100} tone="ok" />
       </div>
 
       <div className="seg seg-wide" style={{ marginBottom: 12 }}>
@@ -119,7 +126,7 @@ export default function Study({ go }) {
           <div className="in">
             {sp.supported && <button className={`btn ${sp.rec ? 'pri' : ''}`} style={{ height: 48, width: 48, padding: 0, flex: 'none', ...(sp.rec ? { background: 'var(--bad)', borderColor: 'var(--bad)' } : null) }} disabled={sp.busy || busy} onClick={() => (sp.rec ? sp.stop() : sp.start())} aria-label="Надиктувати"><Icon n="mic" size={22} /></button>}
             <textarea className="input" rows={1} value={text + (sp.interim ? ' ' + sp.interim : '')}
-              placeholder={sp.status || (wroteToday ? 'Відповідай або додай ще…' : 'Що сьогодні запам\'ятав?')}
+              placeholder={sp.status || (wroteToday ? 'Відповідай або додай ще…' : 'Що запам\'ятав і скільки хв?')}
               onChange={(e) => setText(e.target.value)} />
             <button className="btn pri" style={{ height: 48, flex: 'none' }} disabled={busy || !text.trim() || sp.rec || sp.busy} onClick={() => send()} aria-label="Надіслати"><Icon n="send" size={18} /></button>
           </div>
@@ -133,11 +140,16 @@ export default function Study({ go }) {
 
 function ItemEdit({ item, onClose }) {
   const s = useStore();
-  const [f, setF] = useState({ title: item.title, author: item.author || '', status: item.status, progress: item.progress || 0, notes: item.notes || '' });
+  const [f, setF] = useState({ title: item.title, author: item.author || '', status: item.status, progress: item.progress || 0, notes: item.notes || '',
+    total: item.total_min ? hm(item.total_min) : '', done: item.done_min ? hm(item.done_min) : '' });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const tot = parseHM(f.total), dn = parseHM(f.done);
+  const auto = tot ? Math.min(100, Math.round(((dn || 0) / tot) * 100)) : null;
   const save = async () => {
     const st = f.status;
-    await s.update('fp_items', item.id, { ...f, progress: Number(f.progress) || 0, done_at: st === 'done' ? (item.done_at || new Date().toISOString()) : null }, 'fpItems');
+    const { total, done, ...rest } = f;
+    const pct = st === 'done' ? 100 : auto ?? (Number(f.progress) || 0);
+    await s.update('fp_items', item.id, { ...rest, total_min: tot, done_min: tot ? Math.min(dn || 0, tot) : (dn || 0), progress: pct, done_at: st === 'done' ? (item.done_at || new Date().toISOString()) : null }, 'fpItems');
     if (st === 'done' && item.status !== 'done') s.celebrate('Опрацьовано!', `«${item.title}» — закрито.`, '📚');
     onClose();
   };
@@ -149,7 +161,13 @@ function ItemEdit({ item, onClose }) {
         <div className="field"><label className="f">Статус</label><select className="input" value={f.status} onChange={set('status')}>
           <option value="todo">Не почато</option><option value="doing">В процесі</option><option value="done">Готово</option></select></div>
       </div>
-      <div className="field"><label className="f">Прогрес: {f.progress}%</label><input type="range" className="slider" min="0" max="100" step="5" value={f.progress} onChange={set('progress')} /></div>
+      <div className="grid2">
+        <div className="field"><label className="f">Тривалість (год:хв)</label><input className="input" inputMode="decimal" placeholder="5:30" value={f.total} onChange={set('total')} /></div>
+        <div className="field"><label className="f">Прослухав (год:хв)</label><input className="input" inputMode="decimal" placeholder="1:20" value={f.done} onChange={set('done')} /></div>
+      </div>
+      {auto !== null
+        ? <div className="field"><label className="f">Прогрес: {auto}% — рахується з хвилин</label><Bar value={auto} max={100} tone="ok" /></div>
+        : <div className="field"><label className="f">Прогрес: {f.progress}% (для книги без тривалості)</label><input type="range" className="slider" min="0" max="100" step="5" value={f.progress} onChange={set('progress')} /></div>}
       <div className="field"><label className="f">Мої нотатки й цитати</label><textarea className="input" rows={5} value={f.notes} onChange={set('notes')} /></div>
       <div className="row"><button className="btn pri grow" onClick={save}>Зберегти</button>
         <button className="btn danger" onClick={async () => { if (confirm('Видалити матеріал разом зі щоденником?')) { await s.remove('fp_items', item.id, 'fpItems'); onClose(); window.location.hash = 'grow?tab=learn'; } }}><Icon n="trash" size={18} /></button></div>

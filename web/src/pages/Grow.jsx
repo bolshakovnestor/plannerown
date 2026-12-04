@@ -3,7 +3,7 @@ import { useStore } from '../lib/store.jsx';
 import { sb, grow } from '../lib/supa.js';
 import { Icon, Md, Sheet, Bar } from '../ui.jsx';
 import { todayStr, addDays, uah } from '../lib/util.js';
-import { PHASES, TRACKS, trackOf, phaseOf, weeksHistory, dayScore, phqLabel, mondayOf } from '../lib/program.js';
+import { PHASES, TRACKS, trackOf, phaseOf, weeksHistory, dayScore, phqLabel, mondayOf, progLabel } from '../lib/program.js';
 
 const TABS = [['plan', 'Програма'], ['learn', 'Навчання'], ['zh', 'Китайська'], ['review', 'Огляди']];
 const query = () => new URLSearchParams(window.location.hash.split('?')[1] || '');
@@ -146,7 +146,7 @@ function LearnTab({ focus, go }) {
         {doing.map((it) => (
           <button key={it.id} className="card now-item" onClick={() => go(`study?id=${it.id}`)}>
             <span style={{ fontSize: 26 }}>{trackOf(it.track).icon}</span>
-            <div className="grow" style={{ textAlign: 'left', minWidth: 0 }}><b className="ellipsis" style={{ display: 'block' }}>{it.title}</b><span className="muted small">{it.author || trackOf(it.track).name} · запис дня 🎙</span></div>
+            <div className="grow" style={{ textAlign: 'left', minWidth: 0 }}><b className="ellipsis" style={{ display: 'block' }}>{it.title}</b><span className="muted small">{[it.author || trackOf(it.track).name, progLabel(it)].filter(Boolean).join(' · ')}</span></div>
             <Icon n="right" size={18} />
           </button>
         ))}
@@ -176,7 +176,7 @@ function LearnTab({ focus, go }) {
                     <span>{KIND[it.kind] || '•'}</span>
                     <div className="grow" onClick={() => go(`study?id=${it.id}`)} style={{ cursor: 'pointer' }}>
                       <div className={it.status === 'done' ? 'muted' : ''}>{it.title}</div>
-                      <div className="muted small">{[it.author, it.summary ? '📓 є конспект' : '', it.phase > 1 ? `фаза ${it.phase}` : ''].filter(Boolean).join(' · ') || 'Відкрити щоденник'}</div>
+                      <div className="muted small">{[it.author, progLabel(it), it.summary ? '📓 є конспект' : '', it.phase > 1 ? `фаза ${it.phase}` : ''].filter(Boolean).join(' · ') || 'Відкрити щоденник'}</div>
                     </div>
                     <button className={`tag ${STATUS[it.status][1]}`} style={{ border: 0, cursor: 'pointer' }} onClick={() => cycle(it)}>{STATUS[it.status][0]}</button>
                   </div>

@@ -6,7 +6,7 @@ import TaskRow from '../components/TaskRow.jsx';
 import TaskEditor from '../components/TaskEditor.jsx';
 import { nextDue, safeToSpend } from '../lib/forecast.js';
 import { uah, todayStr, addDays, habitDueToday, habitStreak } from '../lib/util.js';
-import { DAY_ITEMS, dayScore, phaseOf, programWeek, weekDays, weekScore, todayBlock, trackOf } from '../lib/program.js';
+import { DAY_ITEMS, dayScore, phaseOf, programWeek, weekDays, weekScore, todayBlock, trackOf, progLabel } from '../lib/program.js';
 
 export function monthStats(s) {
   const m = todayStr().slice(0, 7);
@@ -133,7 +133,7 @@ export default function Today({ go }) {
         <div key={it.id} className="card block-card" onClick={() => go(`study?id=${it.id}`)}>
           <div className="row">
             <span style={{ fontSize: 24 }}>🎧</span>
-            <div className="grow" style={{ minWidth: 0 }}><div className="muted small">Щоденник опрацювання</div><b className="ellipsis" style={{ display: 'block' }}>{it.title}</b></div>
+            <div className="grow" style={{ minWidth: 0 }}><div className="muted small">Щоденник опрацювання</div><b className="ellipsis" style={{ display: 'block' }}>{it.title}</b>{progLabel(it) && <div className="muted small">{progLabel(it)}</div>}</div>
             <Icon n="mic" size={20} />
           </div>
         </div>

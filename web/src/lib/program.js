@@ -62,3 +62,15 @@ export function weeksHistory(days, n = 8, date = todayStr()) {
   return out;
 }
 export const phqLabel = (s) => (s <= 4 ? 'мінімальний' : s <= 9 ? 'легкий' : s <= 14 ? 'помірний' : s <= 19 ? 'помірно тяжкий' : 'тяжкий');
+
+// Прогрес матеріалу: хвилини аудіо → «1:20 з 5:30 · 24%»
+export const hm = (m) => `${Math.floor((m || 0) / 60)}:${String(Math.round((m || 0) % 60)).padStart(2, '0')}`;
+export const parseHM = (s) => {
+  const v = String(s || '').trim().replace(',', '.');
+  if (!v) return null;
+  if (v.includes(':')) { const [h, m] = v.split(':'); return (parseInt(h, 10) || 0) * 60 + (parseInt(m, 10) || 0); }
+  const n = parseFloat(v);
+  return isFinite(n) ? Math.round(n * 60) : null; // число без «:» — години
+};
+export const progLabel = (it) => (it.total_min ? `${hm(it.done_min)} з ${hm(it.total_min)} · ${it.progress || 0}%`
+  : it.progress ? `${it.progress}%` : '');

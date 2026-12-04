@@ -93,3 +93,6 @@ drop policy if exists own_rows on public.fp_study;
 create policy own_rows on public.fp_study for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create index if not exists fp_study_item on public.fp_study (item_id, created_at);
 alter table public.fp_items add column if not exists summary text, add column if not exists summary_at timestamptz;
+
+-- Прогрес аудіокниги в хвилинах
+alter table public.fp_items add column if not exists total_min int, add column if not exists done_min int not null default 0;
