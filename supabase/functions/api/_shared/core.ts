@@ -285,10 +285,13 @@ export async function syncJars(db: SupabaseClient, uid: string, st: State, jars:
     updated_at: new Date().toISOString(),
   }));
   await db.from("mono_jars").upsert(rows, { onConflict: "mono_jar_id" });
-  const taken = new Set(st.goals.map((g: any) => g.mono_jar_id).filter(Boolean));
+  // банки, яких більше немає в Моно, прибираємо
+  const live = rows.map((r) => r.mono_jar_id);
+  await db.from("mono_jars").delete().eq("user_id", uid).not("mono_jar_id", "in", `(${live.map((x) => `"${x}"`).join(",")})`);
+  const taken = new Set(st.goals.map((g: any) => g.mono_jar_id).filter((id: string) => live.includes(id)));
   for (const g of st.goals.filter((x: any) => x.is_active)) {
     let jar = rows.find((r) => r.mono_jar_id === g.mono_jar_id);
-    if (!jar && !g.mono_jar_id) {
+    if (!jar) {
       // автозв'язок за назвою: перші 5 літер назви цілі в назві банки або навпаки
       const gn = norm(g.name).slice(0, 5);
       jar = rows.find((r) => !taken.has(r.mono_jar_id) && gn.length >= 4 && (norm(r.title).includes(gn) || gn.includes(norm(r.title).slice(0, 5))));
