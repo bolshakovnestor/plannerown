@@ -122,11 +122,15 @@ function Goals() {
   const s = useStore();
   return (
     <div className="card"><h3>Цілі</h3>
-      {s.goals.map((g) => (
+      {s.goals.filter((g) => g.is_active).map((g) => (
         <div key={g.id} className="grid3" style={{ alignItems: 'end', marginBottom: 8 }}>
           <div><label className="f">Назва</label><input className="input" defaultValue={g.name} onBlur={(e) => s.update('goals', g.id, { name: e.target.value }, ['goals'])} /></div>
           <div><label className="f">Сума ({g.currency})</label><input className="input" type="number" defaultValue={g.target_amount} onBlur={(e) => s.update('goals', g.id, { target_amount: +e.target.value }, ['goals'])} /></div>
           <div><label className="f">До</label><input className="input" type="date" defaultValue={g.deadline || ''} onBlur={(e) => s.update('goals', g.id, { deadline: e.target.value || null }, ['goals'])} /></div>
+          <div><label className="f">Відкладати з</label><input className="input" type="date" defaultValue={g.start_date || ''} onBlur={(e) => s.update('goals', g.id, { start_date: e.target.value || null }, ['goals'])} /></div>
+          <div style={{ gridColumn: 'span 2', fontSize: 13, opacity: .75, paddingBottom: 10 }}>
+            {g.jar_title ? `Банка Моно «${g.jar_title}» · відкладено ${Math.round(+g.saved_amount).toLocaleString('uk-UA')} ${g.currency}` : `Банку не прив'язано (назви банку в Моно так само, як ціль)`}
+          </div>
         </div>
       ))}
     </div>

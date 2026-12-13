@@ -1,6 +1,6 @@
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
 import webpush from "npm:web-push@3.6.7";
-import { goalPlan, planText } from "./goals.ts";
+import { goalPlan, planText, rateOf } from "./goals.ts";
 import { simulate, nextDue, livingCosts, commuteCost, liquidNow, cushionTargetUAH, ymLabel, whatIf, describeEffect, safeToSpend } from "./forecast.js";
 
 export const cors = {
@@ -95,6 +95,7 @@ export async function contextText(db: SupabaseClient, uid: string, st: State, op
   const in7 = new Date(now.date + "T12:00:00"); in7.setDate(in7.getDate() + 7);
   const in7s = in7.toISOString().slice(0, 10);
 
+  const jarsRes = await db.from("mono_jars").select("title,balance,currency").eq("user_id", uid).order("title");
   const [tx, tasks, hl, facts, advice, gm] = await Promise.all([
     db.from("transactions").select("amount,category_id,occurred_at,description").eq("user_id", uid).gte("occurred_at", monthStart),
     db.from("tasks").select("id,title,sphere_id,due_date,due_time,priority,status,notes").eq("user_id", uid).eq("status", "todo")
@@ -136,6 +137,8 @@ export async function contextText(db: SupabaseClient, uid: string, st: State, op
     `\nЦІЛІ І ПЛАН НАКОПИЧЕНЬ (рахує код; відкладати = записувати через goal_contribute):`,
     planText(goalPlan(st.goals as any, p, (gm.data || []) as any, today), avgFree(sim)),
     `Частка додаткового доходу (Уклон, сайд), яку радимо відкладати на цілі: ${Math.round(Number(p.save_share ?? 0.5) * 100)}%`,
+    ...(jarsRes.data?.length ? [`БАНКИ МОНО (баланс оновлюється з Моно; прив'язана банка = «відкладено» цілі): ${jarsRes.data.map((j: any) => `«${j.title}» ${fmt(j.balance)} ${j.currency}`).join(", ")}`] : []),
+    `ЯК РОЗКЛАДАТИ НАДХОДЖЕННЯ: коли Нестор пише про отримані гроші (зарплата, аванс, учні, Уклон), виклич split_income з сумою і скажи: скільки в яку банку і скільки лишити на картці на життя/платежі. Цілі з «зараз не поповнювати» не чіпай.`,
     `\nБЮДЖЕТ МІСЯЦЯ (дохід зафіксовано ${fmt(incomeM)} ₴):`, ...budgets,
     `\nПАРАМЕТРИ: дизель ${p.diesel_price} ₴/л, ${p.consumption_l100} л/100км, дорога ${p.commute_km_oneway} км в один бік × ${p.workdays_month} днів = ${cc.km} км → пальне ${fmt(cc.fuel)} + ТО ${fmt(cc.service)} ₴/міс; курс $ ${p.usd_rate}; оренда після з'їзду $${p.rent_future_usd} + комуналка ${p.utilities_future}, частка ${p.rent_share}; з'їзд ${p.move_in_date}; середня зміна Уклон ${p.avg_shift_net} ₴; стратегія ${p.strategy}; конвертація ліміту ${p.limit_convert_months} міс під ${p.limit_conv_fee_pct}%/міс`,
     `\nПРОГНОЗ (рахує код, не ти; базовий сценарій):`,
@@ -267,8 +270,35 @@ export async function monoClientInfo(db: SupabaseClient, uid: string) {
     const { data: sec } = await db.from("user_secrets").select("mono_backfill").eq("user_id", uid).single();
     await db.from("user_secrets").update({ mono_backfill: [...new Set([...(sec?.mono_backfill || []), ...newIds])] }).eq("user_id", uid);
   }
+  await syncJars(db, uid, st, info.jars || []);
   await db.from("user_secrets").update({ mono_last_sync: new Date().toISOString() }).eq("user_id", uid);
   return info;
+}
+
+const norm = (x: string) => String(x || "").toLowerCase().replace(/[^a-zа-яіїєґ0-9]/gi, "");
+/** Банки Моно: зберегти список і підтягнути баланс у прив'язані цілі (банка — джерело правди для «відкладено»). */
+export async function syncJars(db: SupabaseClient, uid: string, st: State, jars: any[]) {
+  if (!jars.length) return;
+  const rows = jars.map((j: any) => ({
+    user_id: uid, mono_jar_id: j.id, title: j.title, balance: (j.balance || 0) / 100,
+    goal_amount: j.goal ? j.goal / 100 : null, currency: j.currencyCode === 840 ? "USD" : j.currencyCode === 978 ? "EUR" : "UAH",
+    updated_at: new Date().toISOString(),
+  }));
+  await db.from("mono_jars").upsert(rows, { onConflict: "mono_jar_id" });
+  const taken = new Set(st.goals.map((g: any) => g.mono_jar_id).filter(Boolean));
+  for (const g of st.goals.filter((x: any) => x.is_active)) {
+    let jar = rows.find((r) => r.mono_jar_id === g.mono_jar_id);
+    if (!jar && !g.mono_jar_id) {
+      // автозв'язок за назвою: перші 5 літер назви цілі в назві банки або навпаки
+      const gn = norm(g.name).slice(0, 5);
+      jar = rows.find((r) => !taken.has(r.mono_jar_id) && gn.length >= 4 && (norm(r.title).includes(gn) || gn.includes(norm(r.title).slice(0, 5))));
+      if (jar) taken.add(jar.mono_jar_id);
+    }
+    if (!jar) continue;
+    const uah = jar.balance * rateOf(jar.currency, st.params);
+    const saved = Math.round(uah / rateOf(g.currency, st.params) * 100) / 100;
+    await db.from("goals").update({ mono_jar_id: jar.mono_jar_id, jar_title: jar.title, saved_amount: saved }).eq("id", g.id);
+  }
 }
 
 export { simulate, livingCosts, ymLabel, nextDue, whatIf, describeEffect, safeToSpend };

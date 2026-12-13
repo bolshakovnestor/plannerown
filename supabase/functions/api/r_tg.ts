@@ -282,14 +282,14 @@ async function summary(db: any, uid: string, chat: number, flow: any) {
   L.push(`💵 Заробив: ${flow.earned ? `<b>${f(flow.earned)} ₴</b> (${esc(flow.earned_note.join(", "))})` : "0"}`);
   if (flow.done || flow.moved) L.push(`📋 Задачі: ✅ ${flow.done} · ➡️ ${flow.moved}`);
   L.push(`🛒 Вільні витрати: ~${f(sts.perDay)} ₴/день до кінця місяця`);
-  const goalsLine = plan.rows.map((r) => `${esc(r.name)} ${r.pct}%`).join(" · ");
+  const goalsLine = plan.rows.filter((r) => !r.waiting).map((r) => `${esc(r.name)} ${r.pct}%`).join(" · ");
   if (goalsLine) L.push(`🎯 ${goalsLine}`);
   let markup: any;
   const share = Number(st.params.save_share ?? 0.5);
   const al = allocate(plan, flow.earned, share);
   if (al.parts.length) {
     L.push(`\n<b>Відклади з сьогоднішніх ${f(flow.earned)} ₴ (${Math.round(share * 100)}%):</b>`);
-    for (const p of al.parts) L.push(`• ${esc(p.name)} — ${f(p.uah)} ₴`);
+    for (const p of al.parts) L.push(`• ${esc(p.name)} — ${f(p.uah)} ₴${p.jar ? ` → банка «${esc(p.jar)}»` : ""}`);
     if (al.rest > 0) L.push(`• решта ${f(al.rest)} ₴ — на борги/подушку`);
     markup = kb([[b("✅ Відклав", "ga:ok"), b("Пізніше", "ga:later")]]);
   } else if (flow.earned > 0 && plan.rows.length) {

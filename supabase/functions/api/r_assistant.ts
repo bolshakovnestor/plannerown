@@ -2,7 +2,7 @@ import {
   admin, cors, json, userFromReq, loadState, contextText, claude, monthSpendUSD, PERSONA,
   MODEL_FAST, MODEL_DEEP, localNow, sendPush, monoClientInfo, cfg, whatIf, describeEffect, type State,
 } from "./_shared/core.ts";
-import { rateOf } from "./_shared/goals.ts";
+import { rateOf, goalPlan, allocate } from "./_shared/goals.ts";
 
 export const MONEY_TOOLS = new Set([
   "add_transaction", "set_account_balance", "update_debt", "add_debt", "update_params",
@@ -89,9 +89,11 @@ export const TOOLS = [
       monthly_cost: { type: "number" }, income_pess: { type: "number" }, income_real: { type: "number" }, income_opt: { type: "number" },
       confidence: { type: "integer" }, kill_after_weeks: { type: "integer" }, kill_threshold_pct: { type: "integer" },
       in_forecast: { type: "boolean" }, status: { type: "string", enum: ["idea", "active", "stopped"] }, notes: { type: "string" } }, required: ["name"] } },
-  { name: "update_goal", description: "Змінити ціль (подушка тощо).", input_schema: { type: "object", properties: {
+  { name: "update_goal", description: "Змінити ціль (подушка тощо). start_date — з якого дня почати відкладати (до цього ціль не вимагає внесків). jar — назва банки Моно, до якої прив'язати ціль.", input_schema: { type: "object", properties: {
       goal: { type: "string" }, target_amount: { type: "number" }, currency: { type: "string" }, deadline: { type: "string" },
-      saved_amount: { type: "number" } }, required: ["goal"] } },
+      start_date: { type: "string" }, jar: { type: "string" }, saved_amount: { type: "number" } }, required: ["goal"] } },
+  { name: "split_income", description: "Розкласти отримані гроші: скільки в яку банку/ціль цього місяця і скільки лишити на картці. Рахує код за планом цілей. Викликай, коли Нестор пише про надходження.",
+    input_schema: { type: "object", properties: { amount: { type: "number", description: "сума надходження, ₴" }, kind: { type: "string", enum: ["salary", "advance", "side"], description: "зарплата/аванс — частка на цілі менша, бо з них платежі; side (учні, Уклон, разове) — більша" } }, required: ["amount"] } },
   { name: "add_goal", description: "Створити нову фінансову ціль (накопичення). Валюта UAH/USD/EUR. Пріоритет 1 — найважливіша (вона ж «подушка» в прогнозі).",
     input_schema: { type: "object", properties: {
       name: { type: "string" }, target_amount: { type: "number" }, currency: { type: "string", enum: ["UAH", "USD", "EUR"] },
@@ -345,7 +347,14 @@ export async function applyMoney(db: any, uid: string, st: State, name: string, 
     if (s) { const { name: _n, ...rest } = a; await upd("income_streams", s, rest); }
     else await ins("income_streams", { kind: "side", in_forecast: false, status: "idea", ...a });
   } else if (name === "update_goal") {
-    const { goal, ...rest } = a; await upd("goals", find(st.goals, goal), rest);
+    const { goal, jar, ...rest } = a;
+    if (jar) {
+      const { data: js } = await db.from("mono_jars").select("mono_jar_id,title").eq("user_id", uid);
+      const j = (js || []).find((x: any) => x.title.toLowerCase().includes(String(jar).toLowerCase()));
+      if (!j) throw new Error(`Банку «${jar}» не знайдено серед банок Моно`);
+      Object.assign(rest, { mono_jar_id: j.mono_jar_id, jar_title: j.title });
+    }
+    await upd("goals", find(st.goals, goal), rest);
   } else if (name === "add_goal") {
     await ins("goals", { name: a.name, target_amount: a.target_amount, currency: a.currency || "UAH", deadline: a.deadline, priority: a.priority || 5, saved_amount: a.saved_amount || 0, notes: a.notes || null });
   } else if (name === "goal_contribute") {
@@ -433,6 +442,20 @@ export async function runAgent(db: any, uid: string, st: State, o: { model: stri
     for (const u of uses) {
       try {
         if (u.name === "ask_user") { ask = u.input; results.push({ type: "tool_result", tool_use_id: u.id, content: "ok" }); continue; }
+        if (u.name === "split_income") {
+          const today = localNow().date;
+          const { data: gm } = await db.from("goal_moves").select("goal_id,amount_uah,day").eq("user_id", uid).gte("day", today.slice(0, 7) + "-01");
+          const plan = goalPlan(st.goals as any, st.params, (gm || []) as any, today);
+          const share = u.input.kind === "side" ? Math.max(0.5, Number(st.params.save_share ?? 0.5)) : 0.35;
+          const al = allocate(plan, Number(u.input.amount) || 0, share);
+          const toGoals = al.parts.reduce((s2, x) => s2 + x.uah, 0);
+          results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify({
+            в_банки: al.parts.map((x) => ({ ціль: x.name, банка: x.jar || "(банку не прив'язано)", грн: x.uah })),
+            лишити_на_картці: Math.round(Number(u.input.amount) - toGoals),
+            план_місяця: plan.rows.map((r) => ({ ціль: r.name, лишилось_цього_місяця: r.dueMonth, чекає_старту: r.waiting })),
+          }) });
+          continue;
+        }
         if (u.name === "what_if") {
           const w = calcWhatIf(st, u.input);
           results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify({ опис: describeEffect(w), ...w }) });
