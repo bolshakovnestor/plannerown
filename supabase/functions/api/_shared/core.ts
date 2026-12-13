@@ -232,8 +232,37 @@ export async function applyMonoItem(db: SupabaseClient, uid: string, accountMono
     occurred_at: new Date(Number(it.time) * 1000).toISOString(), description: it.description, mcc: it.mcc,
     source: "mono", mono_id: String(it.id), category_id: categorize(it as any, st.categories),
   };
-  await db.from("transactions").upsert(row, { onConflict: "mono_id", ignoreDuplicates: true });
+  const { data: ins } = await db.from("transactions").upsert(row, { onConflict: "mono_id", ignoreDuplicates: true }).select("id");
+  if (ins?.length && row.amount < 0) await applyMonoDebtPayment(db, uid, st, ins[0].id, it.description || "", -row.amount);
   return true;
+}
+
+/** Платіж по розстрочці/кредиту Моно: зменшити залишок, кількість платежів і зсунути наступну дату. Лише для нових транзакцій. */
+export async function applyMonoDebtPayment(db: SupabaseClient, uid: string, st: State, txId: string, desc: string, amount: number) {
+  const d = desc.toLowerCase();
+  if (!/погашення/.test(d)) return;
+  const full = /повне погашення/.test(d);
+  const mono = st.debts.filter((x: any) => x.is_active && String(x.lender || "").toLowerCase().includes("mono") && x.kind !== "credit_line");
+  const byName = mono.find((x: any) => { const n = x.name.toLowerCase().split(/[\s(]/)[0]; return n.length >= 3 && d.includes(n); });
+  const byAmt = mono.filter((x: any) => Math.abs(Number(x.monthly_payment) - amount) < 1);
+  const byFull = full ? mono.filter((x: any) => Math.abs(Number(x.balance) - amount) < 1) : [];
+  const debt: any = byName || (byAmt.length === 1 ? byAmt[0] : null) || (byFull.length === 1 ? byFull[0] : null);
+  if (!debt) return;
+  const left = Math.max(0, Math.round((Number(debt.balance) - amount) * 100) / 100);
+  const upd: any = { balance: left };
+  if (debt.payments_left != null) upd.payments_left = full ? 0 : Math.max(0, Number(debt.payments_left) - 1);
+  if (debt.next_payment_date && !full) {
+    const nd = new Date(debt.next_payment_date + "T12:00:00");
+    nd.setMonth(nd.getMonth() + 1);
+    upd.next_payment_date = nd.toISOString().slice(0, 10);
+  }
+  if (full || left < 1 || upd.payments_left === 0) { upd.is_active = false; upd.balance = 0; }
+  upd.notes = `${debt.notes || ""} ${localNow().date}: авто з Моно −${amount}${upd.is_active === false ? " (закрито)" : ""}.`.trim();
+  await db.from("debts").update(upd).eq("id", debt.id).eq("user_id", uid);
+  await db.from("transactions").update({ debt_id: debt.id }).eq("id", txId);
+  debt.balance = upd.balance; if (upd.payments_left != null) debt.payments_left = upd.payments_left;
+  if (upd.next_payment_date) debt.next_payment_date = upd.next_payment_date;
+  if (upd.is_active === false) debt.is_active = false;
 }
 
 export async function monoClientInfo(db: SupabaseClient, uid: string) {
