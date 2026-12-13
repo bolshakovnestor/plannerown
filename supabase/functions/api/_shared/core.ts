@@ -96,6 +96,7 @@ export async function contextText(db: SupabaseClient, uid: string, st: State, op
   const in7s = in7.toISOString().slice(0, 10);
 
   const jarsRes = await db.from("mono_jars").select("title,balance,currency").eq("user_id", uid).order("title");
+  const shRes = await db.from("uklon_shifts").select("net,hours").eq("user_id", uid).gte("day", monthStart.slice(0, 10));
   const [tx, tasks, hl, facts, advice, gm] = await Promise.all([
     db.from("transactions").select("amount,category_id,occurred_at,description").eq("user_id", uid).gte("occurred_at", monthStart),
     db.from("tasks").select("id,title,sphere_id,due_date,due_time,priority,status,notes").eq("user_id", uid).eq("status", "todo")
@@ -149,6 +150,7 @@ export async function contextText(db: SupabaseClient, uid: string, st: State, op
     ...((facts.data || []).length ? (facts.data || []).map((f) => `- [${f.id}] ${f.kind}: ${f.text}${f.amount ? ` (${f.amount} ₴)` : ""} · підтверджено ${String(f.confirmed_at).slice(0, 10)}`) : ["- поки порожньо — варто запропонувати знайомство"]),
     `\nПОРАДИ, ЩО ВЖЕ БУЛИ: ${(advice.data || []).map((a) => `«${a.title}» → ${a.status}${a.reason ? ` (${a.reason})` : ""}`).join("; ") || "немає"}`,
     `УКЛОН: ~${fmt(Number(p.avg_shift_net))} ₴ чистими за зміну ≈ ${fmt(Number(p.avg_shift_net) / Number(p.avg_shift_hours || 4.7))} ₴/год`,
+    uklonPlanLine(st.streams, shRes.data || [], p, today),
     `\nСФЕРИ: ${st.spheres.map((s) => s.name).join(", ")}`,
     `КАТЕГОРІЇ: ${st.categories.map((c) => `${c.name} (${c.kind})`).join(", ")}`,
     `\nЗАДАЧІ (відкриті, до +7 днів і без дати):`,
@@ -170,6 +172,22 @@ export async function contextText(db: SupabaseClient, uid: string, st: State, op
     lines.push(`\nТИЖДЕНЬ: рух по категоріях: ${Object.entries(w).map(([k, v]) => `${k} ${fmt(v)}`).join(", ") || "немає"}; виконано задач: ${(done.data || []).length}`);
   }
   return lines.join("\n");
+}
+
+export function uklonPlanLine(streams: any[], shifts: any[], p: any, today: string) {
+  const s = streams.find((x) => x.kind === "taxi" && x.status !== "stopped");
+  if (!s) return "";
+  const target = Number(s.income_real) || 0;
+  const done = shifts.reduce((a, x) => a + (Number(x.net) || 0), 0);
+  const hours = shifts.reduce((a, x) => a + (Number(x.hours) || 0), 0);
+  const d = new Date(today + "T12:00:00Z");
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  const daysLeft = last - d.getUTCDate() + 1;
+  const left = Math.max(0, target - done);
+  const shift = Number(p.avg_shift_net) || 1000;
+  const perHour = hours > 0 ? done / hours : shift / Number(p.avg_shift_hours || 4.7);
+  const need = Math.ceil(left / shift);
+  return `ПЛАН УКЛОНУ НА МІСЯЦЬ (закладено в прогноз, від нього залежать дати цілей і боргів): ціль ${fmt(target)} ₴ чистими; записано змін ${shifts.length} на ${fmt(done)} ₴ (${fmt(hours)} год); лишилось ${fmt(left)} ₴ за ${daysLeft} дн ≈ ${need} змін або ~${fmt(left / perHour)} год (~${fmt(left / perHour / Math.max(1, daysLeft / 7))} год/тиж). Коли радиш, як закрити місяць, де взяти гроші або чи встигає він за планом — спирайся на цей рядок; якщо відстає, прямо скажи скільки змін/год треба і в які дні (нічні зміни лише Пт/Сб). Незаписані зміни сюди не потрапляють — нагадуй записувати.`;
 }
 
 export function avgFree(sim: any) {
