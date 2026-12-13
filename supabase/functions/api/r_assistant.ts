@@ -3,6 +3,7 @@ import {
   MODEL_FAST, MODEL_DEEP, localNow, sendPush, monoClientInfo, cfg, whatIf, describeEffect, type State,
 } from "./_shared/core.ts";
 import { rateOf, goalPlan, allocate } from "./_shared/goals.ts";
+import { monthPlan } from "./_shared/monthplan.ts";
 
 export const MONEY_TOOLS = new Set([
   "add_transaction", "set_account_balance", "update_debt", "add_debt", "update_params",
@@ -545,6 +546,11 @@ export default async function handler(req: Request): Promise<Response> {
       const ids = st.accounts.filter((a) => a.mono_account_id && !a.mono_account_id.startsWith("pan:")).map((a) => a.mono_account_id);
       await db.from("user_secrets").update({ mono_backfill: ids, mono_webhook_set: r.ok }).eq("user_id", uid);
       return json({ ok: true, webhook: r.ok, webhookStatus: r.status, accounts: (info.accounts || []).length, backfill: ids.length });
+    }
+
+    if (body.action === "month_plan") {
+      const st = await loadState(db, uid);
+      return json(await monthPlan(db, uid, st, { sync: !!body.sync }));
     }
 
     if (body.action === "split_income") {

@@ -4,6 +4,7 @@ import { sb } from '../lib/supa.js';
 import { Icon, Md, Ring } from '../ui.jsx';
 import TaskRow from '../components/TaskRow.jsx';
 import TaskEditor from '../components/TaskEditor.jsx';
+import MonthPlan from '../components/MonthPlan.jsx';
 import { nextDue, safeToSpend } from '../lib/forecast.js';
 import { uah, todayStr, addDays, habitDueToday, habitStreak } from '../lib/util.js';
 import { DAY_ITEMS, dayScore, phaseOf, programWeek, weekDays, weekScore, todayBlock, trackOf, progLabel } from '../lib/program.js';
@@ -110,6 +111,8 @@ export default function Today({ go }) {
           })}
         </div>
       </div>
+
+      <MonthPlan go={go} />
 
       <div className="sec-title"><span>День · {score}/4</span><span className="muted small">{late ? 'Відміть і спати' : 'Тапни, коли виконав'}</span></div>
       <div className="tiles">

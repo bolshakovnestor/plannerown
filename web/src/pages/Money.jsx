@@ -7,6 +7,7 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, Tooltip } from 'recharts';
 import { uah, money2, todayStr, prettyDate } from '../lib/util.js';
 import { monthStats } from './Today.jsx';
 import Shifts from './Shifts.jsx';
+import MonthPlan from '../components/MonthPlan.jsx';
 import { settingsFrom, rowSummary } from '../lib/zmina.js';
 
 const KIND = { credit_line: 'Кредитна лінія', installment: 'Розстрочка', annuity_loan: 'Кредит (ануїтет)' };
@@ -105,6 +106,8 @@ function Overview({ go, pick }) {
           );
         })}
       </div>
+
+      <MonthPlan go={go} onShifts={() => pick('shifts')} />
 
       <div className="card">
         <h3>Банки Моно <button className="btn ghost sm act" onClick={sync} disabled={syncing}><Icon n="refresh" size={15} />{syncing ? '…' : 'оновити'}</button></h3>
