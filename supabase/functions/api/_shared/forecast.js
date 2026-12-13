@@ -91,7 +91,22 @@ export function simulate({ params: p, debts, streams, categories, goals, account
     streamOverrides: {}, minBuffer: 3000, ...opts,
   };
   const moveYM = o.moveDate ? ym(o.moveDate) : null;
-  const target = cushionTargetUAH(goals, p);
+  // Подушка = ціль №1: «підлога» готівки до дострокових. Те, що вже лежить у її банці, рахуємо як зібране.
+  const active = (goals || []).filter((g) => g.is_active).sort((a, b) => a.priority - b.priority);
+  const gRate = (c) => (c === 'USD' ? +p.usd_rate : c === 'EUR' ? (+p.eur_rate || 48.5) : 1);
+  const cushionGoal = active[0];
+  const target = Math.max(0, r2(cushionTargetUAH(goals, p) - (cushionGoal ? (+cushionGoal.saved_amount || 0) * gRate(cushionGoal.currency) : 0)));
+  // Інші цілі (поїздки, з'їзд, весілля): рівні внески з місяця старту до дедлайну — ці гроші йдуть у банки, а не в кредит.
+  const goalPlans = active.slice(1).filter((g) => g.deadline).map((g) => {
+    const remain = Math.max(0, ((+g.target_amount) - (+g.saved_amount || 0)) * gRate(g.currency));
+    const first = addMonths(curYM, 1);
+    const startYM = g.start_date && ym(g.start_date) > first ? ym(g.start_date) : first;
+    let endYM = ym(g.deadline);
+    if (new Date(g.deadline + 'T12:00:00').getDate() <= 5) endYM = addMonths(endYM, -1); // гроші треба мати на початок місяця
+    if (endYM < startYM) endYM = startYM;
+    let n = 1; for (let x = startYM; x < endYM; x = addMonths(x, 1)) n++;
+    return { name: g.name, startYM, endYM, per: r2(remain / n) };
+  }).filter((g) => g.per > 0);
 
   // Борги: копії; платежі поточного місяця, що ще попереду, списуємо зі старту.
   let ds = (debts || []).filter((d) => d.is_active).map((d) => ({ ...d, bal: +d.balance }));
@@ -152,7 +167,8 @@ export function simulate({ params: p, debts, streams, categories, goals, account
       }
     }
     interestTotal += interest;
-    const free = r2(income - living - oneTime - oblig);
+    const toGoals = r2(goalPlans.filter((g) => k >= g.startYM && k <= g.endYM).reduce((s, g) => s + g.per, 0));
+    const free = r2(income - living - oneTime - oblig - toGoals);
     cash = r2(cash + free);
 
     const floor = o.strategy === 'cushion_first' ? target : (+o.minBuffer || 0);
@@ -196,7 +212,7 @@ export function simulate({ params: p, debts, streams, categories, goals, account
     const perDebt = {};
     for (const d of ds) perDebt[d.name] = Math.max(0, r2(d.bal));
     rows.push({
-      ym: k, label: ymLabel(k), income: r2(income), living, oneTime, oblig: r2(oblig), interest: r2(interest),
+      ym: k, label: ymLabel(k), income: r2(income), living, oneTime, oblig: r2(oblig), interest: r2(interest), toGoals,
       free, prepaid: r2(prepaid), converted, cash: r2(cash),
       totalDebt: r2(ds.reduce((s, d) => s + Math.max(0, d.bal), 0)), perDebt, afterMove,
     });
@@ -206,7 +222,7 @@ export function simulate({ params: p, debts, streams, categories, goals, account
   const creditLineFree = rows.find((r) => Object.entries(r.perDebt)
     .filter(([n]) => /ліміт/i.test(n)).every(([, v]) => v <= 1));
   return {
-    rows, startCash, startNotes, target, warnings,
+    rows, startCash, startNotes, target, warnings, goalPlans,
     interestTotal: r2(interestTotal), feeTotal: r2(feeTotal),
     debtFreeYM: debtFree?.ym || null, cushionYM: cushion?.ym || null, creditLineFreeYM: creditLineFree?.ym || null,
     totalDebtNow: r2((debts || []).filter((d) => d.is_active).reduce((s, d) => s + (+d.balance), 0)),

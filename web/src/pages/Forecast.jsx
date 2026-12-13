@@ -132,12 +132,12 @@ export default function Forecast({ go }) {
 
       <div className="card"><h3>Помісячно</h3>
         <div className="scroll-x"><table className="t">
-          <thead><tr><th>Міс</th><th>Дохід</th><th>Життя</th><th>Борги</th><th>Вільно</th><th>Достр.</th><th>Гроші</th><th>Борг</th></tr></thead>
+          <thead><tr><th>Міс</th><th>Дохід</th><th>Життя</th><th>Борги</th><th>Банки</th><th>Вільно</th><th>Достр.</th><th>Гроші</th><th>Борг</th></tr></thead>
           <tbody>{sim.rows.slice(0, 12).map((r) => (
-            <tr key={r.ym}><td>{r.label}{r.afterMove ? ' 🏠' : ''}</td><td>{k(r.income)}</td><td>{k(r.living + r.oneTime)}</td><td>{k(r.oblig)}</td>
+            <tr key={r.ym}><td>{r.label}{r.afterMove ? ' 🏠' : ''}</td><td>{k(r.income)}</td><td>{k(r.living + r.oneTime)}</td><td>{k(r.oblig)}</td><td>{r.toGoals ? k(r.toGoals) : '—'}</td>
               <td className={r.free < 0 ? 'neg' : ''}>{k(r.free)}</td><td>{r.prepaid ? k(r.prepaid) : '—'}</td><td className={r.cash < 0 ? 'neg' : ''}>{k(r.cash)}</td><td>{k(r.totalDebt)}</td></tr>))}</tbody>
         </table></div>
-        <div className="muted mt">«Борги» включає обов'язкові платежі й погашення ліміту в пільговий місяць. «Достр.» — надлишок, спрямований у найдорожчий борг.</div>
+        <div className="muted mt">«Борги» включає обов'язкові платежі й погашення ліміту в пільговий місяць. «Банки» — внески на цілі (поїздки, з'їзд, весілля) за їхніми датами. «Достр.» — що лишилось понад подушку, у найдорожчий борг.</div>
       </div>
 
       <Streams o={o} set={set} onEdit={setEditStream} />

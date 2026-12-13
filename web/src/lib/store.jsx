@@ -18,6 +18,7 @@ const LOADERS = {
   transactions: () => sb.from('transactions').select('*').gte('occurred_at', addDays(todayStr(), -400)).order('occurred_at', { ascending: false }).limit(3000),
   streams: () => sb.from('income_streams').select('*').order('created_at'),
   goals: () => sb.from('goals').select('*').order('priority'),
+  jars: () => sb.from('mono_jars').select('*').order('title'),
   habits: () => sb.from('habits').select('*').order('sort'),
   habitLogs: () => sb.from('habit_logs').select('*').gte('day', addDays(todayStr(), -60)),
   dates: () => sb.from('important_dates').select('*').order('date'),

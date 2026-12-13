@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useStore } from '../lib/store.jsx';
 import { sb, fn } from '../lib/supa.js';
 import { Icon, Sheet, Bar } from '../ui.jsx';
-import { liquidNow, nextDue, allocateIncome, commuteCost, simulate, ymLabel } from '../lib/forecast.js';
+import { liquidNow, nextDue, commuteCost, simulate, ymLabel } from '../lib/forecast.js';
 import { ResponsiveContainer, AreaChart, Area, XAxis, Tooltip } from 'recharts';
 import { uah, money2, todayStr, prettyDate } from '../lib/util.js';
 import { monthStats } from './Today.jsx';
@@ -38,6 +38,9 @@ function Overview({ go, pick }) {
   const [editAcc, setEditAcc] = useState(null);
   const [editCat, setEditCat] = useState(null);
   const [alloc, setAlloc] = useState('');
+  const [allocKind, setAllocKind] = useState('salary');
+  const [split, setSplit] = useState(null);
+  const [splitting, setSplitting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [showAcc, setShowAcc] = useState(false);
   const [allEnv, setAllEnv] = useState(false);
@@ -48,7 +51,14 @@ function Overview({ go, pick }) {
   const debtStart = +s.params.debt_start_total || debtNow;
   const paidPct = debtStart ? Math.max(0, (debtStart - debtNow) / debtStart) : 0;
   const ms = monthStats(s);
-  const plan = +alloc > 0 ? allocateIncome(+alloc, input) : [];
+  const runSplit = async () => {
+    if (!(+alloc > 0)) return;
+    setSplitting(true);
+    try { setSplit(await fn('assistant', { action: 'split_income', amount: +alloc, kind: allocKind })); }
+    catch (e) { s.flash(e.message, 'err'); }
+    setSplitting(false);
+  };
+  const jars = s.jars || [];
 
   // Віхи: кожен борг до нуля + подушка
   const milestones = [];
@@ -66,7 +76,7 @@ function Overview({ go, pick }) {
 
   const sync = async () => {
     setSyncing(true);
-    try { await fn('assistant', { action: 'mono_balances' }); await s.reload(['accounts', 'debts', 'transactions']); s.flash('Баланси Моно оновлено'); }
+    try { await fn('assistant', { action: 'mono_balances' }); await s.reload(['accounts', 'debts', 'transactions', 'jars', 'goals']); s.flash('Баланси Моно оновлено'); }
     catch (e) { s.flash(e.message, 'err'); }
     setSyncing(false);
   };
@@ -97,13 +107,41 @@ function Overview({ go, pick }) {
       </div>
 
       <div className="card">
-        <h3>Прийшли гроші? Розподілю</h3>
-        <input className="input" type="number" inputMode="decimal" placeholder="Сума, ₴" value={alloc} onChange={(e) => setAlloc(e.target.value)} />
-        {plan.map((p, i) => (
-          <div key={i} className="list-row"><span className={`tag ${p.kind === 'obligation' ? 'bad' : p.kind === 'cushion' ? 'ok' : p.kind === 'debt' ? 'warn' : 'grey'}`}>
-            {{ obligation: 'платіж', living: 'життя', cushion: 'подушка', debt: 'борг', rest: 'вільно' }[p.kind]}</span>
-            <div className="grow small">{p.label}</div><b className="num">{uah(p.amount)}</b></div>
-        ))}
+        <h3>Банки Моно <button className="btn ghost sm act" onClick={sync} disabled={syncing}><Icon n="refresh" size={15} />{syncing ? '…' : 'оновити'}</button></h3>
+        {!jars.length && <div className="muted small">Банки підтягнуться після оновлення з Моно.</div>}
+        {jars.map((j) => {
+          const g = s.goals.find((x) => x.mono_jar_id === j.mono_jar_id && x.is_active);
+          const cur = j.currency === 'USD' ? '$' : j.currency === 'EUR' ? '€' : '';
+          const goalAmt = +j.goal_amount || (g ? +g.target_amount : 0);
+          const fmtJ = (v) => (cur ? `${cur}${money2(v)}` : `${money2(v)} ₴`);
+          return (
+            <div key={j.mono_jar_id} className="env">
+              <div className="between"><span className="small"><b>{j.title}</b>{g ? <span className="muted"> · {g.name}{g.deadline ? ` до ${prettyDate(g.deadline)}` : ''}{g.start_date && g.start_date > todayStr() ? ` · з ${prettyDate(g.start_date)}` : ''}</span> : null}</span>
+                <span className="num">{fmtJ(+j.balance)}{goalAmt ? <span className="muted small"> / {fmtJ(goalAmt)}</span> : null}</span></div>
+              {goalAmt > 0 && <div style={{ marginTop: 6 }}><Bar value={+j.balance} max={goalAmt} tone={+j.balance >= goalAmt ? 'ok' : 'warn'} /></div>}
+            </div>
+          );
+        })}
+        {jars.length > 0 && <div className="muted small mt">Оновлено {prettyDate(jars[0].updated_at?.slice(0, 10))} · авто щогодини</div>}
+      </div>
+
+      <div className="card">
+        <h3>Прийшли гроші? Розкладу по банках</h3>
+        <div className="row" style={{ gap: 6 }}>
+          <input className="input" type="number" inputMode="decimal" placeholder="Сума, ₴" value={alloc} onChange={(e) => { setAlloc(e.target.value); setSplit(null); }} />
+          <select className="input" value={allocKind} onChange={(e) => { setAllocKind(e.target.value); setSplit(null); }} style={{ maxWidth: 150 }}>
+            <option value="salary">Зарплата/аванс</option><option value="side">Учні/Уклон/разове</option>
+          </select>
+          <button className="btn sm" onClick={runSplit} disabled={splitting || !(+alloc > 0)}>{splitting ? '…' : 'Розкласти'}</button>
+        </div>
+        {split && <>
+          {split.parts.map((p) => (
+            <div key={p.id} className="list-row"><span className="tag ok">банка</span>
+              <div className="grow small">{p.jar ? `«${p.jar}»` : p.name}{p.jar ? <span className="muted"> · {p.name}</span> : null}</div><b className="num">{uah(p.uah)}</b></div>
+          ))}
+          <div className="list-row"><span className="tag grey">картка</span><div className="grow small">Лишити на життя й платежі</div><b className="num">{uah(split.keep)}</b></div>
+          {!split.parts.length && <div className="muted small mt">План по банках на цей місяць уже закритий — усе лишай на картці (або достроково у Свободу).</div>}
+        </>}
       </div>
       <div className="card">
         <h3>Конверти місяця <span className="muted act">витрачено {uah(ms.spent)} з {uah(ms.budget)}</span></h3>

@@ -428,6 +428,17 @@ export function itemToTool(it: any): { tool: string; args: any } {
   throw new Error("Невідомий тип " + it.type);
 }
 
+/** Розклад надходження по банках цілей: зарплата/аванс — 35% (з них платежі й життя), підробіток — частка save_share (≥50%). */
+export async function splitIncome(db: any, uid: string, st: State, amount: number, kind?: string) {
+  const today = localNow().date;
+  const { data: gm } = await db.from("goal_moves").select("goal_id,amount_uah,day").eq("user_id", uid).gte("day", today.slice(0, 7) + "-01");
+  const plan = goalPlan(st.goals as any, st.params, (gm || []) as any, today);
+  const share = kind === "side" ? Math.max(0.5, Number(st.params.save_share ?? 0.5)) : 0.35;
+  const al = allocate(plan, amount, share);
+  const toGoals = al.parts.reduce((s2, x) => s2 + x.uah, 0);
+  return { parts: al.parts, keep: Math.round(amount - toGoals), share, plan };
+}
+
 export async function runAgent(db: any, uid: string, st: State, o: { model: string; maxTokens: number; system: any[]; tools: any[]; messages: any[]; stopOn: string | null }) {
   const applied: any[] = [], proposals: any[] = [], advice: any[] = [];
   let finalText = "", ask: any = null;
@@ -443,16 +454,11 @@ export async function runAgent(db: any, uid: string, st: State, o: { model: stri
       try {
         if (u.name === "ask_user") { ask = u.input; results.push({ type: "tool_result", tool_use_id: u.id, content: "ok" }); continue; }
         if (u.name === "split_income") {
-          const today = localNow().date;
-          const { data: gm } = await db.from("goal_moves").select("goal_id,amount_uah,day").eq("user_id", uid).gte("day", today.slice(0, 7) + "-01");
-          const plan = goalPlan(st.goals as any, st.params, (gm || []) as any, today);
-          const share = u.input.kind === "side" ? Math.max(0.5, Number(st.params.save_share ?? 0.5)) : 0.35;
-          const al = allocate(plan, Number(u.input.amount) || 0, share);
-          const toGoals = al.parts.reduce((s2, x) => s2 + x.uah, 0);
+          const r = await splitIncome(db, uid, st, Number(u.input.amount) || 0, u.input.kind);
           results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify({
-            в_банки: al.parts.map((x) => ({ ціль: x.name, банка: x.jar || "(банку не прив'язано)", грн: x.uah })),
-            лишити_на_картці: Math.round(Number(u.input.amount) - toGoals),
-            план_місяця: plan.rows.map((r) => ({ ціль: r.name, лишилось_цього_місяця: r.dueMonth, чекає_старту: r.waiting })),
+            в_банки: r.parts.map((x) => ({ ціль: x.name, банка: x.jar || "(банку не прив'язано)", грн: x.uah })),
+            лишити_на_картці: r.keep,
+            план_місяця: r.plan.rows.map((x) => ({ ціль: x.name, лишилось_цього_місяця: x.dueMonth, чекає_старту: x.waiting })),
           }) });
           continue;
         }
@@ -539,6 +545,12 @@ export default async function handler(req: Request): Promise<Response> {
       const ids = st.accounts.filter((a) => a.mono_account_id && !a.mono_account_id.startsWith("pan:")).map((a) => a.mono_account_id);
       await db.from("user_secrets").update({ mono_backfill: ids, mono_webhook_set: r.ok }).eq("user_id", uid);
       return json({ ok: true, webhook: r.ok, webhookStatus: r.status, accounts: (info.accounts || []).length, backfill: ids.length });
+    }
+
+    if (body.action === "split_income") {
+      const st = await loadState(db, uid);
+      const r = await splitIncome(db, uid, st, Number(body.amount) || 0, body.kind);
+      return json({ parts: r.parts, keep: r.keep, share: r.share, rows: r.plan.rows });
     }
 
     if (body.action === "mono_balances") {
