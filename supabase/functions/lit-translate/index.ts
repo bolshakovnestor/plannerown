@@ -1,307 +1,11 @@
-// Літературний перекладач EN→UK: аналіз усього тексту → переклад → редактура.
-// Supabase Edge Function. Секрет: ANTHROPIC_API_KEY. Пароль застосунку — lt_config.app_key (або секрет LT_APP_KEY).
-// Кожен виклик action=run робить ОДИН крок пайплайна у фоні й сам запускає наступний,
-// тож увесь переклад іде на сервері, навіть якщо вкладку закрито. pg_cron підхоплює обірвані кроки.
-import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-
-const SB_URL = Deno.env.get("SUPABASE_URL")!;
-const db = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-const ANTHROPIC_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
-// пароль застосунку: секрет LT_APP_KEY або рядок app_key у таблиці lt_config
-let APP_KEY = Deno.env.get("LT_APP_KEY") ?? "";
-async function appKey() {
-  if (!APP_KEY) {
-    const { data } = await db.from("lt_config").select("value").eq("key", "app_key").single();
-    APP_KEY = data?.value ?? "";
-  }
-  return APP_KEY;
-}
-const SELF_URL = `${SB_URL}/functions/v1/lit-translate`;
-const STEP_LOCK_SECONDS = 60; // продовжується heartbeat-ом під час кроку
-
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "content-type, x-app-key, authorization, apikey",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-const json = (d: unknown, status = 200) =>
-  new Response(JSON.stringify(d), { status, headers: { ...CORS, "content-type": "application/json; charset=utf-8" } });
-
-// USD за 1M токенів
-const PRICES: Record<string, { in: number; out: number; cr: number; cw: number }> = {
-  "claude-opus-5-5": { in: 4, out: 20, cr: 0.2, cw: 5 },
-  "claude-sonnet-5-5": { in: 2, out: 10, cr: 0.2, cw: 2.5 },
-  "claude-fable-5-1": { in: 10, out: 50, cr: 1, cw: 12.5 },
-};
-const WEB_SEARCH_USD = 0.01;
-
-// ───────────────────────── Текст: очищення й сегментація ─────────────────────────
-function cleanSource(raw: string): string {
-  let t = raw.replace(/\r\n?/g, "\n").replace(/ /g, " ").replace(/\t/g, " ");
-  const s = t.search(/\*\*\*\s*START OF (THE|THIS) PROJECT GUTENBERG[^\n]*\n/i);
-  if (s >= 0) t = t.slice(t.indexOf("\n", s) + 1);
-  const e = t.search(/\*\*\*\s*END OF (THE|THIS) PROJECT GUTENBERG/i);
-  if (e >= 0) t = t.slice(0, e);
-  t = t.replace(/(\w)-\n(\w)/g, "$1$2"); // перенос слова
-  const hasBlank = /\n[ ]*\n/.test(t);
-  let paras: string[];
-  if (hasBlank) paras = t.split(/\n[ ]*\n+/).map((p) => p.replace(/\s*\n\s*/g, " "));
-  else paras = t.split("\n");
-  paras = paras.map((p) => p.replace(/[ ]{2,}/g, " ").trim()).filter((p) => p && !/^\d{1,4}$/.test(p));
-  return paras.join("\n\n");
-}
-const words = (s: string) => (s.match(/\S+/g) || []).length;
-
-function segment(text: string, target = 350): { src: string[] }[] {
-  const paras: string[] = [];
-  for (const p of text.split(/\n\n+/)) {
-    if (words(p) <= 600) { paras.push(p); continue; }
-    // дуже довгий абзац ділимо по реченнях
-    const sents = p.match(/[^.!?…]+[.!?…]+["'”’»)]*\s*|[^.!?…]+$/g) || [p];
-    let cur = "";
-    for (const s of sents) {
-      if (cur && words(cur) + words(s) > 400) { paras.push(cur.trim()); cur = ""; }
-      cur += s;
-    }
-    if (cur.trim()) paras.push(cur.trim());
-  }
-  const segs: { src: string[] }[] = [];
-  let cur: string[] = [], n = 0;
-  for (const p of paras) {
-    const w = words(p);
-    if (cur.length && n + w > target) { segs.push({ src: cur }); cur = []; n = 0; }
-    cur.push(p); n += w;
-  }
-  if (cur.length) segs.push({ src: cur });
-  return segs;
-}
-
-// ───────────────────────── Промпти ─────────────────────────
-const TRANSLATOR_CORE = `Ти — майстер художнього перекладу з англійської на українську рівня найкращих українських перекладачів (Микола Лукаш, Ростислав Доценко, Олександр Терех, Віктор Морозов). Твій переклад має читатися як оригінальна українська проза, написана цим самим автором українською, — з тим самим голосом, ритмом, настроєм, іронією й образністю. Ти перекладаєш думку, образ, тон і ефект на читача, а не слова.
-
-ОБОВ'ЯЗКОВІ НОРМИ УКРАЇНСЬКОЇ МОВИ (Український правопис 2019 року, сучасна літературна норма):
-• Діалоги: кожна репліка з нового абзацу, починається з тире «— ». Слова автора після репліки: «— Ходімо, — сказав він.»; перед реплікою: «Він сказав: — Ходімо.» Англійські лапки в діалогах не зберігаються. Цитати й назви — лапки «ялинки», вкладені — „лапки“.
-• Власні імена: передавай фонетично за правописом 2019 і усталеною традицією (h → г: Генрі, Гаррі; g → ґ лише якщо так затверджено в паспорті; th → т; w → в/у за традицією). Строго дотримуйся форм із перекладацького паспорта тексту — це затверджений глосарій.
-• Тире — довге (—), дефіс лише в складних словах; три крапки — «…».
-• Звертання в кличному відмінку, коли це природно (пане Джонсе, місіс Сміт — незмінні іменники не відмінюються).
-
-АНТИКАЛЬКОВІ ПРАВИЛА (порушення = помилка):
-• «бути», а не «являтися/являється»; «протягом», а не «на протязі»; «брати участь», а не «приймати участь»; «вживати заходів», а не «приймати міри»; «збігатися», а не «співпадати»; «наступний», а не «слідуючий»; «щодо», а не «на рахунок»; «правильно», а не «вірно» (якщо не про вірність); «брати до уваги», а не «приймати до уваги»; «у разі», а не «в випадку»; «завдяки» лише про позитивне.
-• Не зловживай пасивом і безособовими формами на -но/-то, де українською природніший актив.
-• Віддієслівні іменники («здійснення», «проведення») заміняй дієсловами.
-• Не перекладай присвійні займенники механічно (he put his hand in his pocket → він сунув руку в кишеню).
-• Порядок слів — український: нове (рема) ближче до кінця, без англійської жорсткої схеми підмет–присудок–додаток.
-• Не нагромаджуй «який/яка/яке»: використовуй дієприслівникові звороти, окремі речення, сурядність.
-• Ремарки said/asked/replied передавай природно й різноманітно, але без надмірних прикрас; там, де українською ремарка зайва, — опускай.
-• Артиклі передавай лише коли вони несуть зміст («якийсь», «той самий»).
-• Не русифікуй і не суржикуй. Мовні особливості персонажів (просторіччя, жаргон, діалект) передавай засобами української: розмовною лексикою, синтаксисом, фразеологією, а не штучним «суржиком» чи русизмами, — хіба що паспорт прямо вимагає інакше.
-• Епохальні одиниці (фунт, миля, ярд, шилінг, долар, цент) не конвертуй.
-
-ВІРНІСТЬ:
-• Нічого не пропускай і не додавай від себе. Не пояснюй реалії у тексті вставками, якщо паспорт не каже інакше; сумнівні рішення фіксуються окремо, не в тексті.
-• Зберігай абзацну структуру: стільки ж абзаців, у тому ж порядку.
-• Метафори, порівняння, ідіоми, гру слів, алюзії перекладай за стратегіями з паспорта: збереження образу, якщо він зрозумілий і живий українською; заміна українським образом із тим самим ефектом; перефразування; компенсація в сусідньому місці. Не перетворюй живі образи на канцелярську прозу.
-• Іронію, гумор, пафос, ритм речень і довжину періодів відтворюй так, як описано в паспорті ідіостилю.`;
-
-const ANALYSIS_PARTS = [
-  {
-    key: "style",
-    title: "Частина 1. Текст, автор, ідіостиль і настрій",
-    task: `Склади ПЕРШУ частину «Перекладацького паспорта тексту» українською мовою. Розділи (markdown, заголовки ##):
-
-## 1. Загальна характеристика
-Автор, рік/епоха написання (якщо відомо), жанр і піджанр, обсяг, тип оповідача (1-ша/3-тя особа, всезнаючий/обмежений, ненадійний), фокалізація, час і місце дії, адресат (для кого писав автор).
-
-## 2. Сюжет, теми, підтекст
-Стислий зміст (5–8 речень), головні теми, ідея, підтекст, фінал і його ефект (наприклад, несподівана розв'язка), що читач має відчути.
-
-## 3. Настрій і тональність
-Домінантний настрій і як він змінюється по ходу тексту (по епізодах). Співвідношення гумору, іронії, сентиментальності, драматизму.
-
-## 4. Ідіостиль автора (найважливіше — з цитатами-доказами з оригіналу)
-- Синтаксис: середня довжина речень, періоди, підрядність, вставні конструкції, паралелізми, ритм, інверсії.
-- Лексика: регістр (книжний/розмовний), латинізми, архаїзми, жаргон, «високий стиль» в іронічній функції, неологізми, перифрази.
-- Як автор передає думки й почуття: прямий коментар оповідача, невласне пряма мова, деталь-символ, недомовленість, звертання до читача.
-- Механізми гумору та іронії (зіткнення регістрів, гіпербола, літота, бурлеск, ерудовані алюзії тощо).
-- Образність загалом: які типи метафор і порівнянь переважають, звідки беруться образи.
-- Діалоги: як побудовані, чим відрізняються від авторської мови.
-
-## 5. Відтворення ідіостилю українською
-Для кожної ключової риси з розділу 4 — як саме відтворити її українською (конкретні мовні засоби, приклади можливих рішень). Українські стилістичні орієнтири (з яким регістром української прози співвідноситься текст).
-
-Пиши конкретно, без води; кожне твердження про стиль підкріплюй короткою цитатою з оригіналу. Обсяг: 900–1400 слів.`,
-  },
-  {
-    key: "realia",
-    title: "Частина 2. Персонажі, імена, реалії та історичний контекст",
-    task: `Склади ДРУГУ частину «Перекладацького паспорта тексту» українською мовою. Перша частина паспорта наведена нижче — не повторюй її. Розділи (markdown, заголовки ##):
-
-## 6. Персонажі та їхнє мовлення
-Для кожного персонажа з репліками: хто він (соціальний статус, вік, походження), особливості мовлення (регістр, сленг, діалект, помилки, улюблені звороти, мовний портрет) і як це передати українською (конкретні засоби), форма звертання між персонажами (ти/ви).
-
-## 7. Імена та власні назви (затверджуваний глосарій)
-Таблиця: | Оригінал | Українською | Пояснення (правопис 2019 / усталена традиція / промовисте ім'я — як обіграти) |. Включи всіх персонажів, топоніми, назви закладів, газет, брендів, вулиць. Якщо існує усталений український варіант (наприклад, О. Генрі, Нью-Йорк, Бродвей) — використовуй його.
-
-## 8. Реалії та історико-культурний контекст
-Для кожної реалії (побут, гроші й ціни, одяг, їжа, транспорт, установи, професії, спорт, ігри, мода, політичні й історичні події, соціальні типи, мовні реалії епохи): | Оригінал | Що це насправді (факти: епоха, місце, значення, вартість) | Рекомендований переклад | Стратегія (транскрипція, калька, описовий переклад, генералізація, конкретизація, функціональний відповідник, опущення) |. Перевір факти${"{{WEB}}"}. Окремо поясни, що сучасний читач може не зрозуміти і як це компенсувати без приміток (а примітки — лише якщо без них зміст втрачається).
-
-## 9. Термінологія
-Спеціальна лексика (морська, спортивна, юридична, медична, картярська тощо) з точними українськими відповідниками.
-
-Обсяг: 700–1400 слів. Будь точним у фактах; якщо не впевнений — так і напиши.`,
-  },
-  {
-    key: "imagery",
-    title: "Частина 3. Образність, ідіоми, алюзії та стратегія перекладу",
-    task: `Склади ТРЕТЮ, завершальну частину «Перекладацького паспорта тексту» українською мовою. Попередні частини наведені нижче — не повторюй їх. Розділи (markdown, заголовки ##):
-
-## 10. Метафори, порівняння, ідіоми, гра слів, алюзії
-Таблиця для кожного значущого випадку (до 40 найважливіших; вибирай найскладніші для перекладу): | № | Оригінал (цитата) | Тип (метафора/порівняння/ідіома/гра слів/алюзія/фразеологізм/епітет) | Значення і функція в тексті | Стратегія (збереження образу / заміна українським образом / перефразування / компенсація) | Варіант перекладу |. Для алюзій (Біблія, Шекспір, античність, тогочасна культура) — вкажи джерело і чи є усталений український відповідник.
-
-## 11. Стратегія перекладу цього тексту
-10–15 конкретних обов'язкових правил саме для цього тексту (наприклад: «довгі іронічно-високопарні періоди оповідача зберігати, не дробити»; «просторіччя Джима передавати розмовною лексикою, але без суржику»; «сленгові слівця 1900-х — нейтрально-розмовними відповідниками, не сучасним сленгом»).
-
-## 12. Пастки перекладу
-Хибні друзі перекладача, двозначності, місця, де легко спотворити сенс, застарілі значення слів (що слово означало в епоху автора), граматичні пастки. Для кожної — правильне рішення.
-
-Обсяг: 900–1500 слів.`,
-  },
-];
-
-const ANALYST_SYSTEM = `Ти — літературознавець-германіст і провідний перекладознавець, який готує перекладацький передпроєктний аналіз художнього тексту (англійська → українська). Ти уважно читаєш УВЕСЬ текст від початку до кінця, перш ніж робити висновки. Твій аналіз буде єдиною опорою для перекладача, тому він має бути точним, конкретним, з цитатами з оригіналу, без загальних фраз. Відповідай лише українською (цитати з оригіналу — англійською).`;
-
-function sourceBlock(p: any) {
-  const meta = [p.title && `Назва: ${p.title}`, p.author && `Автор: ${p.author}`, p.notes_for_ai && `Примітки замовника: ${p.notes_for_ai}`]
-    .filter(Boolean).join("\n");
-  return `${meta}\n\n<original_text>\n${p.source}\n</original_text>`;
-}
-
-// ───────────────────────── Anthropic (streaming) ─────────────────────────
-type Usage = { input: number; output: number; cache_read: number; cache_write: number; searches: number };
-
-async function callClaude(opts: {
-  model: string; effort: string; system: any[]; user: string; maxTokens: number; webSearch?: boolean;
-  onText?: (full: string) => void;
-}): Promise<{ text: string; usage: Usage; stop: string }> {
-  const body: any = {
-    model: opts.model,
-    max_tokens: opts.maxTokens,
-    stream: true,
-    thinking: { type: "adaptive" },
-    output_config: { effort: opts.effort },
-    system: opts.system,
-    messages: [{ role: "user", content: opts.user }],
-  };
-  if (opts.webSearch) body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 6 }];
-
-  let res: Response | null = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (res.ok) break;
-    const errText = await res.text();
-    if ([429, 500, 502, 503, 529].includes(res.status) && attempt < 3) {
-      await new Promise((r) => setTimeout(r, [4000, 12000, 25000][attempt]));
-      continue;
-    }
-    throw new Error(`Anthropic ${res.status}: ${errText.slice(0, 500)}`);
-  }
-  const usage: Usage = { input: 0, output: 0, cache_read: 0, cache_write: 0, searches: 0 };
-  let text = "", stop = "", buf = "", lastEmit = 0;
-  const reader = res!.body!.pipeThrough(new TextDecoderStream()).getReader();
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += value;
-    let i;
-    while ((i = buf.indexOf("\n\n")) >= 0) {
-      const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
-      const line = chunk.split("\n").find((l) => l.startsWith("data:"));
-      if (!line) continue;
-      let ev: any; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
-      if (ev.type === "message_start") {
-        const u = ev.message?.usage || {};
-        usage.input = u.input_tokens || 0; usage.cache_read = u.cache_read_input_tokens || 0;
-        usage.cache_write = u.cache_creation_input_tokens || 0;
-      } else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
-        text += ev.delta.text;
-        if (opts.onText && Date.now() - lastEmit > 2500) { lastEmit = Date.now(); opts.onText(text); }
-      } else if (ev.type === "content_block_start" && ev.content_block?.type === "server_tool_use") {
-        usage.searches++;
-      } else if (ev.type === "message_delta") {
-        if (ev.usage?.output_tokens) usage.output = ev.usage.output_tokens;
-        if (ev.usage?.input_tokens) usage.input = ev.usage.input_tokens;
-        if (ev.usage?.cache_read_input_tokens != null) usage.cache_read = ev.usage.cache_read_input_tokens;
-        if (ev.usage?.cache_creation_input_tokens != null) usage.cache_write = ev.usage.cache_creation_input_tokens;
-        if (ev.delta?.stop_reason) stop = ev.delta.stop_reason;
-      } else if (ev.type === "error") {
-        throw new Error(`Anthropic stream error: ${JSON.stringify(ev.error).slice(0, 400)}`);
-      }
-    }
-  }
-  return { text, usage, stop };
-}
-
-function costOf(model: string, u: Usage) {
-  const p = PRICES[model] || PRICES["claude-opus-5-5"];
-  return (u.input * p.in + u.output * p.out + u.cache_read * p.cr + u.cache_write * p.cw) / 1e6 + u.searches * WEB_SEARCH_USD;
-}
-
-// ───────────────────────── Розбір відповідей ─────────────────────────
-function between(s: string, tag: string): string | null {
-  const a = s.indexOf(`<${tag}>`), b = s.lastIndexOf(`</${tag}>`);
-  if (a < 0) return null;
-  return s.slice(a + tag.length + 2, b > a ? b : undefined).trim();
-}
-function parseParas(block: string, n: number): string[] | null {
-  const out: string[] = Array(n).fill("");
-  const re = /\[\[(\d+)\]\]\s*([\s\S]*?)(?=\n?\s*\[\[\d+\]\]|$)/g;
-  let m, found = 0;
-  while ((m = re.exec(block))) {
-    const k = +m[1] - 1;
-    if (k >= 0 && k < n) { out[k] = (out[k] ? out[k] + "\n" : "") + m[2].trim(); found++; }
-  }
-  if (!found) return null;
-  return out;
-}
-function parseNotes(s: string | null): any[] {
-  if (!s) return [];
-  const t = s.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-  try { const v = JSON.parse(t); return Array.isArray(v) ? v : []; } catch { /* */ }
-  const a = t.indexOf("["), b = t.lastIndexOf("]");
-  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch { /* */ } }
-  return [];
-}
-const numbered = (arr: string[]) => arr.map((p, i) => `[[${i + 1}]] ${p}`).join("\n\n");
-
-// ───────────────────────── Кроки пайплайна ─────────────────────────
-async function patch(id: string, fields: Record<string, unknown>) {
-  const { error } = await db.from("lt_projects").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", id);
-  if (error) throw new Error("DB: " + error.message);
-}
-async function addCost(p: any, model: string, u: Usage, label: string, ms: number) {
-  const c = costOf(model, u);
-  const t = p.tokens || {};
-  const tokens = {
-    input: (t.input || 0) + u.input, output: (t.output || 0) + u.output,
-    cache_read: (t.cache_read || 0) + u.cache_read, cache_write: (t.cache_write || 0) + u.cache_write,
-    searches: (t.searches || 0) + u.searches,
-  };
-  const log = [...(p.log || []), { at: new Date().toISOString(), step: label, model, usd: +c.toFixed(4), sec: Math.round(ms / 1000), ...u }].slice(-300);
-  p.cost_usd = +(Number(p.cost_usd || 0) + c).toFixed(4); p.tokens = tokens; p.log = log;
-  return { cost_usd: p.cost_usd, tokens, log };
-}
-
-function effortFor(p: any, base: string) {
-  // після двох обірваних спроб того самого кроку — знижуємо effort, щоб вкластися в ліміт часу
-  const a = p.cur?.attempts || 0;
-  if (a >= 3) return "low";
-  if (a >= 2) return base === "max" || base === "xhigh" || base === "high" ? "medium" : "low";
-  return base;
-}
+// Літературний перекладач EN→UK. Рушій уривків і розділів книги + HTTP API. Спільне — core.ts, режим книги — book.ts.
+// Кожен виклик action=run робить ОДИН крок у фоні й сам запускає наступний, тож усе йде на сервері. pg_cron підхоплює обірвані кроки.
+import {
+  db, json, CORS, ANTHROPIC_KEY, SELF_URL, STEP_LOCK_SECONDS, PRICES, appKey, cleanSource, words, segment, TRANSLATOR_CORE, ANALYSIS_PARTS, ANALYST_SYSTEM,
+  sourceBlock, callClaude, submitBatch, pollBatch, between, parseParas, parseNotes, numbered, patch, addCost, effortFor, Opts, Usage, CreditError, creditMessage,
+  creditInfo, setBalance, typo, fixRunningQuotes, qa, stripFn, curText, saveVersion, chosenUk,
+} from "./core.ts";
+import { bookAction, bookWorker, loadCtx, chapterSystem, rulesBlock, stepLearn, creditStop, patchBook, termLine } from "./book.ts";
 
 async function stepAnalyze(p: any, k: number) {
   const part = ANALYSIS_PARTS[k];
@@ -328,7 +32,8 @@ async function stepAnalyze(p: any, k: number) {
   await patch(p.id, fields);
 }
 
-function translationSystem(p: any) {
+function translationSystem(p: any): any[] {
+  if (p._ctx) return chapterSystem(p);
   return [
     { type: "text", text: TRANSLATOR_CORE },
     {
@@ -352,7 +57,6 @@ const FOOTNOTE_RULES = `ПРИМІТКИ ПЕРЕКЛАДАЧА (виноски 
 • Текст примітки: 1–3 речення, енциклопедично точний, у стилі приміток перекладача в українських виданнях, без слів «Прим. пер.» (їх додасть верстка). Лише перевірені факти; якщо не впевнений у факті — примітку не пиши.
 • Орієнтир: 0–3 примітки на фрагмент; часто правильна кількість — нуль.`;
 
-const stripFn = (t: string) => t.replace(/\[\^\d+\]/g, "");
 function fixFootnotes(paras: string[], raw: any[]): { paras: string[]; fn: { id: number; text: string }[] } {
   const notes = new Map<number, string>();
   for (const f of raw || []) { const id = +f?.id; if (id > 0 && f?.text) notes.set(id, String(f.text).trim()); }
@@ -372,6 +76,13 @@ function explainedSoFar(p: any, i: number) {
 }
 function parseFootnotes(s: string | null): any[] { return parseNotes(s); }
 
+// перевірки кодом + типографіка для готового фрагмента
+function polishCode(p: any, segs: any[], i: number, paras: string[]) {
+  let out = paras.map(typo);
+  const pSrc = i > 0 ? segs[i - 1].src.slice(-1) : [], pUk = i > 0 ? curText(segs[i - 1]).slice(-1) : [];
+  if (pSrc.length && pUk.length) out = fixRunningQuotes([...pSrc, ...segs[i].src], [...pUk, ...out]).slice(1); else out = fixRunningQuotes(segs[i].src, out);
+  return out;
+}
 async function stepTranslate(p: any, i: number) {
   const seg = p.segments[i];
   const n = seg.src.length;
@@ -384,7 +95,7 @@ async function stepTranslate(p: any, i: number) {
 ${numbered(seg.src)}
 </fragment>
 
-Спершу подумки визнач настрій епізоду, ключові образи й ризиковані місця. Потім дай ЛИШЕ результат у форматі:
+Спершу подумки визнач, хто діє в сцені й де перебуває, настрій епізоду, регістр мови, ключові образи й ризиковані місця. Потім дай ЛИШЕ результат у форматі:
 <draft>
 [[1]] переклад першого абзацу
 [[2]] переклад другого абзацу
@@ -396,17 +107,17 @@ ${numbered(seg.src)}
   const block = between(r.text, "draft") ?? r.text;
   const paras = parseParas(block, n);
   if (!paras) throw new Error("Не вдалося розібрати переклад фрагмента " + (i + 1));
-  const segs = [...p.segments]; segs[i] = { ...seg, draft: paras, final: null, notes: [] };
+  const segs = [...p.segments]; segs[i] = { ...seg, draft: paras, final: null, notes: [], pol: false };
+  segs[i].draft = polishCode(p, segs, i, paras);
   p.segments = segs;
   await patch(p.id, { segments: segs, progress: null, ...(await addCost(p, p.model, r.usage, `translate:${i + 1}`, Date.now() - t0)) });
 }
 
-async function stepReview(p: any, i: number) {
-  const seg = p.segments[i];
-  const n = seg.src.length;
-  const t0 = Date.now();
-  const r = await callClaude({
-    model: p.model, effort: effortFor(p, p.effort), maxTokens: 32000, system: translationSystem(p),
+// Редактор повертає ЛИШЕ правки (а не весь текст) — це головна економія.
+function reviewOpts(p: any, i: number): Opts {
+  const seg = p.segments[i], checks = qa(seg.src, seg.draft, p._ctx?.terms || []);
+  return {
+    model: p.model, effort: effortFor(p, p.effort), maxTokens: 20000, system: translationSystem(p),
     user: `${prevContext(p, i)}Тепер ти — головний літературний редактор видавництва і водночас прискіпливий перевіряльник точності. Перед тобою фрагмент ${i + 1} з ${p.segments.length}: оригінал і чернетка перекладу.
 
 <source>
@@ -416,44 +127,128 @@ ${numbered(seg.src)}
 <draft>
 ${numbered(seg.draft)}
 </draft>
-
-Перевір і виправ чернетку, звіряючись із паспортом і всім оригіналом:
-1. Точність: пропуски, додавання, зміщення сенсу, неправильно зрозумілі ідіоми, хибні друзі перекладача, застарілі значення слів.
-2. Ідіостиль: чи звучить це як цей автор (ритм, довжина періодів, регістр, іронія, механізми гумору) — за паспортом.
-3. Настрій і ефект на читача — такий самий, як в оригіналі.
-4. Природність української: антикалькові правила, порядок слів, милозвучність (чергування у/в, і/й), відсутність русизмів і канцеляризмів, жива мова діалогів, правопис 2019, пунктуація діалогів.
-5. Узгодженість імен, реалій і термінів з паспортом і попередніми фрагментами.
-6. Образність: кожна метафора, порівняння, ідіома, гра слів, алюзія — чи вдало передано; за потреби запропонуй сильніше рішення.
-Виправляй лише те, що справді поліпшує текст; добре — не чіпай.
-${p.footnotes ? `\n${FOOTNOTE_RULES}\n\n${explainedSoFar(p, i)}` : ""}
-Дай відповідь РІВНО у форматі:
-<final>
-[[1]] остаточний текст першого абзацу
-…
-[[${n}]] …
-</final>
+${checks.length ? `\n<automatic_checks>\nПрограма помітила (перевір кожне: може бути хибна тривога, наприклад число передано словами):\n${checks.map((c) => `– абз. ${c.p}, ${c.kind}: ${c.text}`).join("\n")}\n</automatic_checks>\n` : ""}
+Перевір чернетку, звіряючись з оригіналом, паспортом і глосарієм:
+1. Точність: пропуски, додавання, зміщення сенсу, хибно зрозумілі ідіоми, хибні друзі, застарілі значення.
+2. Логіка сцени: чи з перекладу однозначно ясно, хто що робить, хто де перебуває, кому що належить, до кого відносяться займенники — так само, як в оригіналі.
+3. Регістр: чи кожен уривок звучить тією мовою, якою має за паспортом (кожна сфера й кожен персонаж говорять по-своєму), чи так справді кажуть українською в такій ситуації.
+4. Ідіостиль, ритм, настрій, іронія: такий самий ефект на читача, як в оригіналі.
+5. Словесні переклички: чи не загублено повторів, однокореневих слів, протиставлень, на яких тримається думка або жарт.
+6. Природність: кальки, канцеляризми, русизми, порядок слів, милозвучність, правопис 2019, пунктуація діалогів.
+7. Імена й терміни — строго за глосарієм і паспортом.
+Виправляй лише те, що справді поліпшує текст; добре — не чіпай. Не переписуй увесь фрагмент: повертай ЛИШЕ правки.
+${p.footnotes ? `\n${FOOTNOTE_RULES.replace("• Позначай місце маркером [^k] одразу після слова, до розділового знака (наприклад: «бакалійника[^1],»). k — номер у межах цього фрагмента, від 1.\n", "")}\n\n${explainedSoFar(p, i)}` : ""}
+Відповідь РІВНО у форматі:
+<edits>
+[{"p": номер абзацу, "before": "ТОЧНА цитата з чернетки, символ у символ; цілі слова; мінімальна, але однозначна в межах абзацу", "after": "на що замінити"}]
+</edits>
 <notes>
-[JSON-масив рішень, які варто знати перекладачеві: кожна метафора/ідіома/гра слів/алюзія/реалія/ім'я цього фрагмента, а також кожне сумнівне місце. Формат елемента:
-{"p": номер абзацу, "type": "metaphor|simile|idiom|wordplay|allusion|realia|name|term|accuracy|style|doubt", "src": "фрагмент оригіналу", "uk": "як перекладено", "strategy": "збереження образу|заміна образу|перефразування|компенсація|транскрипція|калька|описовий переклад|генералізація|конкретизація|функціональний відповідник|опущення|—", "comment": "коротке обґрунтування (1–2 речення)", "doubt": true якщо рішення сумнівне і людині варто перевірити, інакше false}]
+[Лише те, що перекладач-людина має перевірити сама або знати: сумнівні рішення, неочевидна гра слів, свідоме відхилення від оригіналу. 0–4 на фрагмент. {"p": номер абзацу, "type": "metaphor|idiom|wordplay|allusion|realia|name|term|accuracy|style|doubt", "src": "фрагмент оригіналу", "uk": "як перекладено", "strategy": "коротко", "comment": "одне речення", "doubt": true|false}]
 </notes>${p.footnotes ? `
 <footnotes>
-[JSON-масив приміток перекладача для маркерів [^k] у тексті: {"id": k, "text": "текст примітки"}; порожній масив [], якщо приміток немає]
-</footnotes>` : ""}`,
-    onText: (full) => { patch(p.id, { progress: full.slice(-5000) }).catch(() => {}); },
-  });
-  const block = between(r.text, "final");
-  const paras = block ? parseParas(block, n) : null;
-  if (!paras) throw new Error("Не вдалося розібрати редактуру фрагмента " + (i + 1));
-  for (let k = 0; k < n; k++) if (!paras[k]) paras[k] = seg.draft[k]; // страховка
-  const notes = parseNotes(between(r.text, "notes"));
-  const fx = fixFootnotes(paras, p.footnotes ? parseFootnotes(between(r.text, "footnotes")) : []);
-  const segs = [...p.segments]; segs[i] = { ...seg, final: fx.paras, fn: fx.fn, notes };
+[Примітки перекладача: {"p": номер абзацу, "anchor": "ТОЧНЕ слово чи вислів з тексту після правок, після якого стане виноска", "text": "текст примітки"}; порожній масив, якщо не потрібні]
+</footnotes>` : ""}
+Якщо одну зміну треба узгодити із сусідніми словами, включи їх у before/after. Якщо абзац треба переписати майже повністю, дай {"p": номер, "rewrite": "новий текст абзацу"}.`,
+  };
+}
+function applyReview(p: any, i: number, text: string) {
+  const seg = p.segments[i];
+  if (between(text, "edits") == null) throw new Error("Не вдалося розібрати редактуру фрагмента " + (i + 1));
+  const base = [...seg.draft], edits = parseNotes(between(text, "edits"));
+  for (const e of edits) if (e?.rewrite && base[+e.p - 1] != null) base[+e.p - 1] = String(e.rewrite);
+  const items = [
+    ...edits.filter((e: any) => e?.before && e.after != null && e.before !== e.after).map((e: any) => {
+      let q = +e.p; const has = (k: number, t: string) => (base[k - 1] || "").includes(t);
+      let before = String(e.before); if (!has(q, before)) { const t = typo(before); const k = base.findIndex((x) => x.includes(before) || x.includes(t)) + 1; if (k) { q = has(q, t) ? q : k; before = base[q - 1].includes(before) ? before : t; } }
+      return { type: "edit", p: q, before, after: String(e.after) };
+    }),
+    ...(p.footnotes ? parseNotes(between(text, "footnotes")) : []).filter((f: any) => f?.anchor && f.text).map((f: any) => ({ type: "footnote_add", p: +f.p, anchor: typo(String(f.anchor)), text: String(f.text).trim() })),
+  ];
+  const eds = applyPlan({ final: base, fn: [] }, items.filter((x) => x.type === "edit"));
+  const res = applyPlan({ final: eds.paras.map(typo), fn: [] }, items.filter((x) => x.type !== "edit"));
+  const notes = parseNotes(between(text, "notes")).filter((x: any) => x && typeof x === "object");
+  for (const f of eds.failed) notes.push({ p: f.p, type: "style", src: "", uk: f.before, strategy: "правку не внесено автоматично", comment: `Редактор радить: «${f.after}»`, doubt: true });
+  const segs = [...p.segments]; segs[i] = { ...seg, final: res.paras, fn: res.fn, notes, pol: false, nedits: eds.done.length + edits.filter((e: any) => e?.rewrite).length };
+  segs[i].final = polishCode(p, segs, i, res.paras);
+  segs[i].checks = qa(seg.src, segs[i].final, p._ctx?.terms || []);
   p.segments = segs;
-  await patch(p.id, { segments: segs, progress: null, ...(await addCost(p, p.model, r.usage, `review:${i + 1}`, Date.now() - t0)) });
+}
+async function stepReview(p: any, i: number) {
+  const t0 = Date.now();
+  const r = await callClaude({ ...reviewOpts(p, i), onText: (full) => { patch(p.id, { progress: full.slice(-5000) }).catch(() => {}); } });
+  applyReview(p, i, r.text);
+  await patch(p.id, { segments: p.segments, progress: null, ...(await addCost(p, p.model, r.usage, `review:${i + 1}`, Date.now() - t0)) });
+}
+
+// ── Читання без оригіналу: ловимо те, що «звучить як переклад» ──
+const needPolish = (s: any) => s.final && !s.user && !s.pol;
+function polishGroups(p: any): number[][] {
+  const out: number[][] = []; let cur: number[] = [], n = 0;
+  (p.segments as any[]).forEach((s, i) => {
+    if (!needPolish(s)) { if (cur.length) out.push(cur); cur = []; n = 0; return; }
+    const w = words(s.src.join(" ")); if (cur.length && n + w > 2300) { out.push(cur); cur = []; n = 0; }
+    cur.push(i); n += w;
+  });
+  if (cur.length) out.push(cur);
+  return out;
+}
+function polishOpts(p: any, g: number[]): Opts {
+  const c = p._ctx;
+  return {
+    model: p.model, effort: "medium", maxTokens: 14000,
+    system: [{ type: "text", text: `Ти — вибагливий український читач і літературний редактор. Ти НЕ бачиш оригіналу: читаєш лише український текст, як читав би його покупець книжки. Твоя робота — знайти місця, де видно, що це переклад: неприродний порядок слів, калька, важка чи двозначна фраза, незрозумілий займенник, зайвий канцеляризм, фальшива інтонація репліки, невиправданий повтор, збій милозвучності. Авторський стиль (довгі періоди, архаїчність, пишномовність, іронію) не спрощуй: ${c ? "його описано нижче" : "він навмисний"}. Сенсу не змінюй.` },
+      ...(c ? [{ type: "text", text: `<style>\n${(c.book.passport_parts?.[0] || "").slice(0, 9000)}\n</style>\n<chapter>\n${(p.card || "").slice(0, 5000)}\n</chapter>\n<glossary>\nЦі форми затверджено, їх не змінюй:\n${c.terms.map((t: any) => chosenUk(t).join(" / ")).join("; ")}\n</glossary>${rulesBlock(c.rules)}` }] : [])],
+    user: `${g.map((i) => curText(p.segments[i]).map((t, k) => `[${i + 1}.${k + 1}] ${t}`).join("\n\n")).join("\n\n")}
+
+Дай лише справді потрібні правки (зазвичай 3–15). Маркери [^1] і [1] не чіпай. Якщо не певен, що правка не змінить сенсу, постав "risk": true — її побачить перекладач, але текст не зміниться.
+<edits>
+[{"id":"1.2","before":"ТОЧНА цитата, символ у символ, однозначна в межах абзацу","after":"як краще","why":"до 10 слів","risk":false}]
+</edits>`,
+  };
+}
+function applyPolish(p: any, g: number[], text: string) {
+  if (between(text, "edits") == null) throw new Error("Не вдалося розібрати читання без оригіналу");
+  const segs = [...p.segments]; for (const i of g) segs[i] = { ...segs[i], final: [...segs[i].final], notes: [...(segs[i].notes || [])], pol: true };
+  const marks = (t: string) => (t.match(/\[\^?\d+\]/g) || []).join();
+  for (const e of parseNotes(between(text, "edits"))) {
+    const m = String(e?.id || "").match(/(\d+)\.(\d+)/); if (!m || !e.before || e.after == null) continue;
+    const i = +m[1] - 1, k = +m[2] - 1, s = segs[i]; if (!g.includes(i) || s.final[k] == null) continue;
+    const ok = s.final[k].includes(e.before) && marks(e.before) === marks(String(e.after));
+    if (ok && !e.risk) s.final[k] = typo(s.final[k].replace(e.before, () => e.after));
+    else if (s.final[k].includes(e.before)) s.notes.push({ p: k + 1, type: "style", src: "", uk: e.before, strategy: "читання без оригіналу", comment: `Можливо, краще: «${e.after}». ${e.why || ""}`, doubt: true });
+  }
+  for (const i of g) segs[i].checks = qa(segs[i].src, segs[i].final, p._ctx?.terms || []);
+  p.segments = segs;
+}
+async function stepPolish(p: any) {
+  const g = polishGroups(p)[0], t0 = Date.now();
+  const r = await callClaude(polishOpts(p, g));
+  applyPolish(p, g, r.text);
+  await patch(p.id, { segments: p.segments, progress: null, ...(await addCost(p, p.model, r.usage, `polish:${g[0] + 1}-${g[g.length - 1] + 1}`, Date.now() - t0)) });
+}
+// ── Пакетом (−50%): уся редактура розділу або все читання без оригіналу одним пакетом. true = ще чекаємо ──
+async function stepBatch(p: any, kind: "review" | "polish"): Promise<string | null> {
+  const J = p.batch;
+  const groups: number[][] = J?.groups || (kind === "polish" ? polishGroups(p) : p.segments.map((s: any, i: number) => s.draft && !s.final ? [i] : null).filter(Boolean));
+  if (!J?.id) {
+    const id = await submitBatch(groups.map((g, k) => ({ id: `g${k}`, opts: kind === "polish" ? polishOpts(p, g) : reviewOpts(p, g[0]) })));
+    await patch(p.id, { batch: { id, kind, groups, at: new Date().toISOString() } });
+    return "пакет надіслано, зазвичай до години; вкладку можна закрити";
+  }
+  const r = await pollBatch(J.id);
+  if (!r.done) return `пакет в роботі: готово ${(r as any).counts.succeeded || 0} з ${groups.length}`;
+  const sum: Usage = { input: 0, output: 0, cache_read: 0, cache_write: 0, searches: 0 }; let bad = 0;
+  groups.forEach((g, k) => {
+    const x = r.res[`g${k}`]; if (!x?.ok) { bad++; if (x?.error && /credit balance|billing/i.test(x.error)) throw new CreditError(x.error); return; }
+    for (const q of ["input", "output", "cache_read", "cache_write"] as const) sum[q] += x.usage[q];
+    try { if (kind === "polish") applyPolish(p, g, x.text); else applyReview(p, g[0], x.text); } catch (e) { console.error(e); bad++; }
+  });
+  // що не вдалося пакетом, доробляється звичайними запитами
+  await patch(p.id, { segments: p.segments, batch: bad ? { live: kind } : null, ...(await addCost(p, p.model, sum, `${kind}: пакет ×${groups.length}`, Date.now() - new Date(J.at).getTime(), true)) });
+  return null;
 }
 
 // ───────────────────────── Доредагування: розуміння → план → твоє затвердження → застосування ─────────────────────────
-const curText = (s: any): string[] => s.user || s.final || s.draft || [];
 function stemOf(w: string) { const t = w.trim().toLowerCase(); return t.length > 5 ? t.slice(0, t.length - 2) : t; }
 function revisionNeedsSegment(rev: any, seg: any) {
   if ((rev.instructions || "").trim() || rev.footnotes) return true;
@@ -666,13 +461,22 @@ function revisionNote(rev: any) {
 
 function nextStep(p: any): { kind: string; i: number; n?: number } | null {
   const parts = p.analysis_parts || [];
-  for (let k = 0; k < ANALYSIS_PARTS.length; k++) if (!parts[k]) return { kind: "analyze", i: k };
-  if (!p.analysis) return { kind: "join", i: 0 };
-  if (p.pause_after_analysis && !p.approved) return null;
-  for (let i = 0; i < p.segments.length; i++) {
-    if (!p.segments[i].draft) return { kind: "translate", i };
-    if (!p.segments[i].final) return { kind: "review", i };
+  if (!p.book_id) { // у книги паспорт спільний, розділи його не складають
+    for (let k = 0; k < ANALYSIS_PARTS.length; k++) if (!parts[k]) return { kind: "analyze", i: k };
+    if (!p.analysis) return { kind: "join", i: 0 };
+    if (p.pause_after_analysis && !p.approved) return null;
   }
+  for (let i = 0; i < p.segments.length; i++) {
+    const s = p.segments[i];
+    if (s.user && !s.draft) continue;
+    if (!s.draft) return { kind: "translate", i };
+    if (!s.final && !p._ctx?.book.batch) return { kind: "review", i };
+  }
+  const bat = p._ctx?.book.batch;
+  const rv = p.segments.findIndex((s: any) => s.draft && !s.final);
+  if (rv >= 0) return bat && p.batch?.live !== "review" ? { kind: "batch-review", i: 0 } : { kind: "review", i: rv };
+  if (p.polish && p.segments.some(needPolish)) return bat && p.batch?.live !== "polish" ? { kind: "batch-polish", i: 0 } : { kind: "polish", i: p.segments.findIndex(needPolish) };
+  if (p.stage === "learning") return { kind: "learn", i: 0 };
   const rev = (p.revisions || []).find((r: any) => r.status === "running");
   if (rev) {
     const phase = rev.phase || "interpret";
@@ -688,6 +492,9 @@ function nextStep(p: any): { kind: string; i: number; n?: number } | null {
   return { kind: "done", i: 0 };
 }
 const stepLabel = (s: { kind: string; i: number; n?: number }, p: any) =>
+  s.kind === "polish" ? "Читання без оригіналу: чи звучить природно" :
+  s.kind === "learn" ? "Вчуся на твоїх правках" :
+  s.kind === "batch-review" ? "Редактура розділу" : s.kind === "batch-polish" ? "Читання без оригіналу" :
   s.kind === "interpret" ? `Доредагування (раунд ${s.n}): осмислюю побажання` :
   s.kind === "plan" ? `Доредагування (раунд ${s.n}): план правок, фрагмент ${s.i + 1}/${p.segments.length}` :
   s.kind === "apply" ? `Доредагування (раунд ${s.n}): вношу затверджені правки, фрагмент ${s.i + 1}/${p.segments.length}` :
@@ -695,18 +502,24 @@ const stepLabel = (s: { kind: string; i: number; n?: number }, p: any) =>
   s.kind === "translate" ? `Переклад фрагмента ${s.i + 1}/${p.segments.length}` :
   s.kind === "review" ? `Редактура фрагмента ${s.i + 1}/${p.segments.length}` : s.kind;
 
-async function kickNext(id: string) {
+async function kickNext(id: string, kind = "run") {
   try {
-    await fetch(SELF_URL, { method: "POST", headers: { "content-type": "application/json", "x-app-key": await appKey() }, body: JSON.stringify({ action: "run", id }) });
+    await fetch(SELF_URL, { method: "POST", headers: { "content-type": "application/json", "x-app-key": await appKey() }, body: JSON.stringify({ action: kind === "book" ? "book_tick" : "run", id }) });
   } catch (e) { console.error("chain failed", e); }
 }
 
 async function worker(id: string) {
   const { data: p } = await db.from("lt_projects").select("*").eq("id", id).single();
   if (!p || p.status !== "running") { await patch(id, { busy_until: null }); return; }
+  if (p.book_id) await loadCtx(p);
   const s = nextStep(p);
   if (!s) { await patch(id, { status: "waiting_approval", busy_until: null, step: null }); return; }
   if (s.kind === "join") { await patch(id, { analysis: p.analysis_parts.join("\n\n---\n\n"), busy_until: null }); return kickNext(id); }
+  if (s.kind === "done" && p.book_id && p.stage === "translating") {
+    const segs = p.segments.map((x: any) => ({ ...x, ai: x.ai || curText(x) }));
+    await saveVersion({ ...p, segments: segs }, "версія ШІ");
+    await patch(id, { segments: segs, stage: "proof", status: "done", step: null, progress: null, busy_until: null, cur: {}, batch: null }); return;
+  }
   if (s.kind === "done") { await patch(id, { status: "done", step: null, progress: null, busy_until: null, cur: {} }); return; }
   if (s.kind === "planned") {
     const revs = p.revisions.map((r: any) => r.n === s.n ? { ...r, phase: "review" } : r);
@@ -727,7 +540,8 @@ async function worker(id: string) {
     await patch(id, { status: "error", error: `Крок «${stepLabel(s, p)}» обривався 4 рази поспіль (ліміт часу або мережа). Спробуй модель Sonnet або нижчий effort і натисни «Продовжити».`, busy_until: null });
     return;
   }
-  p.cur = { key, attempts };
+  const isBatch = s.kind.startsWith("batch-");
+  p.cur = { key, attempts: isBatch ? 1 : attempts };
   await patch(id, { step: stepLabel(s, p), cur: p.cur, error: null, progress: null });
   // heartbeat: поки крок живий, тримаємо замок; якщо функцію вбито — замок спаде за ≤60 с і watchdog продовжить
   let hbOn = true, hbPending: PromiseLike<unknown> = Promise.resolve();
@@ -742,14 +556,24 @@ async function worker(id: string) {
     else if (s.kind === "interpret") await stepInterpret(p, p.revisions.find((r: any) => r.n === s.n));
     else if (s.kind === "plan") await stepPlan(p, s.i, p.revisions.find((r: any) => r.n === s.n));
     else if (s.kind === "apply") await stepApply(p, s.i, p.revisions.find((r: any) => r.n === s.n));
-    else await stepReview(p, s.i);
+    else if (s.kind === "polish") await stepPolish(p);
+    else if (s.kind === "learn") { await stepLearn(p, addCost, patch); await stopHb(); await patch(id, { status: "done", step: null, busy_until: null, cur: {} }); return; }
+    else if (isBatch) {
+      const w = await stepBatch(p, s.kind === "batch-polish" ? "polish" : "review");
+      if (w) { await stopHb(); await patch(id, { step: `${stepLabel(s, p)}: ${w}`, busy_until: new Date(Date.now() + 50000).toISOString(), cur: {} }); return; } // далі розбудить watchdog
+    } else await stepReview(p, s.i);
     await stopHb();
     await patch(id, { busy_until: null, cur: {} });
   } catch (e) {
     await stopHb();
     console.error(e);
+    if (e instanceof CreditError) {
+      await creditStop(e);
+      await patch(id, { status: "no_credit", error: creditMessage(e), progress: null, busy_until: null, cur: {} });
+      return;
+    }
     const msg = String((e as Error)?.message || e);
-    const fatal = /Anthropic 4(00|01|03|04)/.test(msg) || /credit|billing|invalid x-api-key/i.test(msg);
+    const fatal = /Anthropic 4(00|01|03|04)/.test(msg) || /invalid x-api-key|відмовилася/i.test(msg);
     await patch(id, { busy_until: null, ...(fatal || attempts >= 3 ? { status: "error", error: msg } : { error: msg }) });
     if (fatal || attempts >= 3) return;
   }
@@ -769,11 +593,58 @@ Deno.serve(async (req) => {
   try { b = await req.json(); } catch { return json({ error: "bad json" }, 400); }
 
   try {
+    const br = await bookAction(b, { startBook, startChapter: startRun });
+    if (br) return br;
     switch (b.action) {
+      case "book_tick": return json({ started: await startBook(b.id) });
+
+      case "credit": return json(await creditInfo());
+
+      case "credit_set": {
+        if (b.clear) { await db.from("lt_config").delete().eq("key", "balance"); return json(await creditInfo()); }
+        const v = Number(String(b.usd).replace(",", "."));
+        if (!isFinite(v) || v < 0 || v > 100000) return json({ error: "Впиши суму в доларах, наприклад 18.40" }, 400);
+        if (b.add) { const c = await creditInfo(); await setBalance(Math.max(0, c.left ?? 0) + v); } else await setBalance(v);
+        return json(await creditInfo());
+      }
+
+      case "para": {
+        // правка одного абзацу просто в тексті
+        const { data: p } = await db.from("lt_projects").select("segments,status").eq("id", b.id).single();
+        if (!p) return json({ error: "not found" }, 404);
+        if (p.status === "running") return json({ error: "Зачекай, поки завершиться поточна робота" }, 409);
+        const segs = p.segments, s = segs[b.seg]; if (!s || s.src[b.p] == null) return json({ error: "Немає такого абзацу" }, 400);
+        const t = [...curText(s)]; while (t.length < s.src.length) t.push(""); t[b.p] = String(b.text || "").trim();
+        segs[b.seg] = { ...s, user: t };
+        await patch(b.id, { segments: segs });
+        return json({ ok: true });
+      }
+
+      case "tick": {
+        const sec = Math.min(120, Math.max(0, +b.sec || 0));
+        const { data: p } = await db.from("lt_projects").select("proof_sec").eq("id", b.id).single();
+        if (p && sec) await db.from("lt_projects").update({ proof_sec: (p.proof_sec || 0) + Math.round(sec) }).eq("id", b.id);
+        return json({ ok: true });
+      }
+
+      case "versions": {
+        const { data } = await db.from("lt_versions").select("id,label,at").eq("project_id", b.id).order("at", { ascending: false });
+        return json(data || []);
+      }
+      case "version_restore": {
+        const { data: v } = await db.from("lt_versions").select("*").eq("id", b.version).single();
+        const { data: p } = await db.from("lt_projects").select("*").eq("id", v?.project_id).single();
+        if (!v || !p) return json({ error: "Версію не знайдено" }, 404);
+        if (["running", "waiting_revision"].includes(p.status)) return json({ error: "Спершу заверши поточну роботу" }, 409);
+        await saveVersion(p, "перед відкатом");
+        await patch(p.id, { segments: v.segments.map((s: any) => ({ ...s, plan: null })) });
+        return json({ ok: true });
+      }
+
       case "ping": return json({ ok: true, hasKey: !!ANTHROPIC_KEY, models: Object.keys(PRICES) });
 
       case "list": {
-        const { data, error } = await db.from("lt_projects").select(LIST_COLS).order("updated_at", { ascending: false }).limit(100);
+        const { data, error } = await db.from("lt_projects").select(LIST_COLS).is("book_id", null).order("updated_at", { ascending: false }).limit(100);
         if (error) throw error;
         return json(data.map((r: any) => ({
           ...r, segments: undefined, nseg: r.segments.length,
@@ -792,13 +663,13 @@ Deno.serve(async (req) => {
         const src = cleanSource(String(b.source || ""));
         const w = words(src);
         if (w < 20) return json({ error: "Текст закороткий" }, 400);
-        if (w > 60000) return json({ error: `Текст завеликий (${w} слів). Максимум — 60 000 слів за раз.` }, 400);
+        if (w > 60000) return json({ error: `Текст завеликий (${w} слів). Максимум для уривка — 60 000 слів. Для більшого тексту створи книгу.` }, 400);
         const model = PRICES[b.model] ? b.model : "claude-opus-5-5";
         const effort = ["low", "medium", "high", "xhigh", "max"].includes(b.effort) ? b.effort : "high";
         const row = {
           title: (b.title || "").trim() || src.slice(0, 40) + "…", author: b.author || null, notes_for_ai: b.notes_for_ai || null,
           source: src, model, effort, pause_after_analysis: b.pause_after_analysis !== false, web_research: b.web_research !== false, footnotes: b.footnotes !== false,
-          segments: segment(src), status: b.start === false ? "new" : "running",
+          segments: segment(src), words: w, polish: b.polish !== false, status: b.start === false ? "new" : "running",
         };
         const { data, error } = await db.from("lt_projects").insert(row).select("id").single();
         if (error) throw error;
@@ -844,10 +715,12 @@ Deno.serve(async (req) => {
         const { data: p } = await db.from("lt_projects").select("*").eq("id", b.id).single();
         if (!p) return json({ error: "not found" }, 404);
         const f: any = { status: "running", error: null, cur: {} };
+        await saveVersion(p, "перед повторним перекладом");
+        if (p.book_id) { if (b.what === "analysis") return json({ error: "Паспорт книги змінюється на сторінці книги" }, 400); f.stage = "translating"; f.batch = null; f.lessons = null; }
         if (b.what === "analysis") { f.analysis_parts = []; f.analysis = null; f.approved = false; f.segments = p.segments.map((s: any) => ({ src: s.src })); }
         else if (b.what === "translation") { f.segments = p.segments.map((s: any) => ({ src: s.src })); }
         else if (b.what === "segment") { const segs = [...p.segments]; segs[b.index] = { src: segs[b.index].src }; f.segments = segs; }
-        else if (b.what === "review") { const segs = [...p.segments]; segs[b.index] = { ...segs[b.index], final: null, notes: [] }; f.segments = segs; }
+        else if (b.what === "review") { const segs = [...p.segments]; segs[b.index] = { ...segs[b.index], final: null, user: null, notes: [], pol: false, ai: null }; f.segments = segs; }
         await patch(b.id, f);
         return json({ started: await startRun(b.id) });
       }
@@ -943,6 +816,8 @@ Deno.serve(async (req) => {
         for (const r of data || []) {
           if (!r.busy_until || new Date(r.busy_until).getTime() < Date.now()) { if (await startRun(r.id)) n++; }
         }
+        const { data: bs } = await db.from("lt_books").select("id,busy_until").eq("status", "running");
+        for (const r of bs || []) if (!r.busy_until || new Date(r.busy_until).getTime() < Date.now()) { if (await startBook(r.id)) n++; }
         return json({ restarted: n });
       }
 
@@ -961,6 +836,17 @@ async function startRun(id: string): Promise<boolean> {
   EdgeRuntime.waitUntil(worker(id).catch(async (e) => {
     console.error("worker", e);
     await patch(id, { busy_until: null, error: String(e?.message || e) }).catch(() => {});
+  }));
+  return true;
+}
+
+async function startBook(id: string): Promise<boolean> {
+  const { data: ok } = await db.rpc("lt_claim_book", { p_id: id, p_seconds: STEP_LOCK_SECONDS });
+  if (!ok) return false;
+  // @ts-ignore EdgeRuntime існує в Supabase
+  EdgeRuntime.waitUntil(bookWorker(id, kickNext, startRun).catch(async (e) => {
+    console.error("book worker", e);
+    await patchBook(id, { busy_until: null, error: String(e?.message || e) }).catch(() => {});
   }));
   return true;
 }

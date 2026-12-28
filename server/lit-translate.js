@@ -1,4 +1,4 @@
-// supabase/functions/lit-translate/index.ts
+// supabase/functions/lit-translate/core.ts
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 var SB_URL = Deno.env.get("SUPABASE_URL");
 var db = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -20,9 +20,12 @@ var CORS = {
 };
 var json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { ...CORS, "content-type": "application/json; charset=utf-8" } });
 var PRICES = {
+  "claude-opus-5-6": { in: 4, out: 20, cr: 0.2, cw: 5 },
   "claude-opus-5-5": { in: 4, out: 20, cr: 0.2, cw: 5 },
-  "claude-sonnet-5-5": { in: 2, out: 10, cr: 0.2, cw: 2.5 },
-  "claude-fable-5-1": { in: 10, out: 50, cr: 1, cw: 12.5 }
+  "claude-sonnet-5-6": { in: 2, out: 10, cr: 0.1, cw: 2.5 },
+  "claude-sonnet-5-5": { in: 2, out: 10, cr: 0.1, cw: 2.5 },
+  "claude-fable-5-2": { in: 8, out: 40, cr: 0.2, cw: 10 },
+  "claude-fable-5-1": { in: 10, out: 50, cr: 0.25, cw: 12.5 }
 };
 var WEB_SEARCH_USD = 0.01;
 function cleanSource(raw) {
@@ -31,26 +34,36 @@ function cleanSource(raw) {
   if (s >= 0) t = t.slice(t.indexOf("\n", s) + 1);
   const e = t.search(/\*\*\*\s*END OF (THE|THIS) PROJECT GUTENBERG/i);
   if (e >= 0) t = t.slice(0, e);
-  t = t.replace(/(\w)-\n(\w)/g, "$1$2");
+  const low = t.toLowerCase();
+  t = t.replace(/(\w+)-\n(\w+)/g, (_m, x, y) => low.includes(`${x}-${y} `.toLowerCase()) ? `${x}-${y}` : x + y);
   const hasBlank = /\n[ ]*\n/.test(t);
   let paras;
   if (hasBlank) paras = t.split(/\n[ ]*\n+/).map((p) => p.replace(/\s*\n\s*/g, " "));
   else paras = t.split("\n");
   paras = paras.map((p) => p.replace(/[ ]{2,}/g, " ").trim()).filter((p) => p && !/^\d{1,4}$/.test(p));
-  return paras.join("\n\n");
+  return joinBroken(paras).join("\n\n");
+}
+function joinBroken(paras) {
+  const out = [];
+  for (const p of paras) {
+    const prev = out[out.length - 1];
+    if (prev && prev.length > 40 && !/[.!?…:;—–"”’')\]*]$/.test(prev) && /^[a-z(,;]/.test(p)) out[out.length - 1] = prev + " " + p;
+    else out.push(p);
+  }
+  return out;
 }
 var words = (s) => (s.match(/\S+/g) || []).length;
-function segment(text, target = 350) {
+function segment(text, target = 700) {
   const paras = [];
   for (const p of text.split(/\n\n+/)) {
-    if (words(p) <= 600) {
+    if (words(p) <= 900) {
       paras.push(p);
       continue;
     }
     const sents = p.match(/[^.!?…]+[.!?…]+["'”’»)]*\s*|[^.!?…]+$/g) || [p];
     let cur2 = "";
     for (const s of sents) {
-      if (cur2 && words(cur2) + words(s) > 400) {
+      if (cur2 && words(cur2) + words(s) > 600) {
         paras.push(cur2.trim());
         cur2 = "";
       }
@@ -93,10 +106,18 @@ var TRANSLATOR_CORE = `\u0422\u0438 \u2014 \u043C\u0430\u0439\u0441\u0442\u0435\
 \u2022 \u041D\u0435 \u0440\u0443\u0441\u0438\u0444\u0456\u043A\u0443\u0439 \u0456 \u043D\u0435 \u0441\u0443\u0440\u0436\u0438\u043A\u0443\u0439. \u041C\u043E\u0432\u043D\u0456 \u043E\u0441\u043E\u0431\u043B\u0438\u0432\u043E\u0441\u0442\u0456 \u043F\u0435\u0440\u0441\u043E\u043D\u0430\u0436\u0456\u0432 (\u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0456\u0447\u0447\u044F, \u0436\u0430\u0440\u0433\u043E\u043D, \u0434\u0456\u0430\u043B\u0435\u043A\u0442) \u043F\u0435\u0440\u0435\u0434\u0430\u0432\u0430\u0439 \u0437\u0430\u0441\u043E\u0431\u0430\u043C\u0438 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u0457: \u0440\u043E\u0437\u043C\u043E\u0432\u043D\u043E\u044E \u043B\u0435\u043A\u0441\u0438\u043A\u043E\u044E, \u0441\u0438\u043D\u0442\u0430\u043A\u0441\u0438\u0441\u043E\u043C, \u0444\u0440\u0430\u0437\u0435\u043E\u043B\u043E\u0433\u0456\u0454\u044E, \u0430 \u043D\u0435 \u0448\u0442\u0443\u0447\u043D\u0438\u043C \xAB\u0441\u0443\u0440\u0436\u0438\u043A\u043E\u043C\xBB \u0447\u0438 \u0440\u0443\u0441\u0438\u0437\u043C\u0430\u043C\u0438, \u2014 \u0445\u0456\u0431\u0430 \u0449\u043E \u043F\u0430\u0441\u043F\u043E\u0440\u0442 \u043F\u0440\u044F\u043C\u043E \u0432\u0438\u043C\u0430\u0433\u0430\u0454 \u0456\u043D\u0430\u043A\u0448\u0435.
 \u2022 \u0415\u043F\u043E\u0445\u0430\u043B\u044C\u043D\u0456 \u043E\u0434\u0438\u043D\u0438\u0446\u0456 (\u0444\u0443\u043D\u0442, \u043C\u0438\u043B\u044F, \u044F\u0440\u0434, \u0448\u0438\u043B\u0456\u043D\u0433, \u0434\u043E\u043B\u0430\u0440, \u0446\u0435\u043D\u0442) \u043D\u0435 \u043A\u043E\u043D\u0432\u0435\u0440\u0442\u0443\u0439.
 
+\u2022 \u0410\u043F\u043E\u0441\u0442\u0440\u043E\u0444 \u2014 \u2019 (\u043D\u0435 '). \u042F\u043A\u0449\u043E \u0446\u0438\u0442\u0430\u0442\u0430 \u0447\u0438 \u043F\u0440\u043E\u043C\u043E\u0432\u0430 \u0432 \u043B\u0430\u043F\u043A\u0430\u0445 \u0442\u044F\u0433\u043D\u0435\u0442\u044C\u0441\u044F \u043D\u0430 \u043A\u0456\u043B\u044C\u043A\u0430 \u0430\u0431\u0437\u0430\u0446\u0456\u0432, \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u044E \u043B\u0430\u043F\u043A\u0430 \xAB \u0441\u0442\u0430\u0432\u0438\u0442\u044C\u0441\u044F \u043B\u0438\u0448\u0435 \u043D\u0430 \u0441\u0430\u043C\u043E\u043C\u0443 \u043F\u043E\u0447\u0430\u0442\u043A\u0443, \u0430 \xBB \u2014 \u043D\u0430\u043F\u0440\u0438\u043A\u0456\u043D\u0446\u0456; \u0430\u043D\u0433\u043B\u0456\u0439\u0441\u044C\u043A\u0430 \u0442\u0440\u0430\u0434\u0438\u0446\u0456\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0432\u0430\u0442\u0438 \u043B\u0430\u043F\u043A\u0438 \u0432 \u043A\u043E\u0436\u043D\u043E\u043C\u0443 \u0430\u0431\u0437\u0430\u0446\u0456 \u043D\u0435 \u0437\u0431\u0435\u0440\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F.
+
+\u041B\u041E\u0413\u0406\u041A\u0410 \u0421\u0426\u0415\u041D\u0418 \u0419 \u0420\u0415\u0413\u0406\u0421\u0422\u0420:
+\u2022 \u041F\u0435\u0440\u0448 \u043D\u0456\u0436 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0442\u0438, \u0443\u044F\u0432\u0438 \u0441\u0446\u0435\u043D\u0443: \u0445\u0442\u043E \u0434\u0456\u0454, \u0445\u0442\u043E \u043D\u0430 \u043A\u043E\u0433\u043E \u0434\u0438\u0432\u0438\u0442\u044C\u0441\u044F, \u0445\u0442\u043E \u0434\u0435 \u0441\u0442\u043E\u0457\u0442\u044C \u0447\u0438 \u0441\u0438\u0434\u0438\u0442\u044C, \u043A\u043E\u043C\u0443 \u0449\u043E \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C, \u0434\u043E \u043A\u043E\u0433\u043E \u0432\u0456\u0434\u043D\u043E\u0441\u044F\u0442\u044C\u0441\u044F \xAB\u0439\u043E\u0433\u043E/\u0457\u0457/\u0446\u0435\u0439\xBB. \u041F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u043D\u0435 \u043C\u0430\u0454 \u0441\u0442\u0432\u043E\u0440\u044E\u0432\u0430\u0442\u0438 \u0434\u0432\u043E\u0437\u043D\u0430\u0447\u043D\u043E\u0441\u0442\u0435\u0439 \u0447\u0438 \u0441\u0443\u043F\u0435\u0440\u0435\u0447\u043D\u043E\u0441\u0442\u0435\u0439, \u044F\u043A\u0438\u0445 \u043D\u0435\u043C\u0430\u0454 \u0432 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0456.
+\u2022 \u041A\u043E\u0436\u0435\u043D \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 \u0433\u043E\u0432\u043E\u0440\u0438\u0442\u044C \u0441\u0432\u043E\u0454\u044E \u043C\u043E\u0432\u043E\u044E (\u043F\u043E\u0431\u0443\u0442\u043E\u0432\u043E\u044E, \u043B\u0456\u0440\u0438\u0447\u043D\u043E\u044E, \u043E\u0444\u0456\u0446\u0456\u0439\u043D\u043E\u044E, \u043D\u0430\u0443\u043A\u043E\u0432\u043E\u044E, \u0440\u0435\u043B\u0456\u0433\u0456\u0439\u043D\u043E\u044E \u0442\u043E\u0449\u043E). \u0412\u0456\u0434\u0442\u0432\u043E\u0440\u0438 \u0441\u0430\u043C\u0435 \u0442\u043E\u0439 \u0440\u0435\u0433\u0456\u0441\u0442\u0440, \u044F\u043A\u0438\u0439 \u043E\u043F\u0438\u0441\u0430\u043D\u043E \u0432 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u0456 \u0442\u0430 \u043A\u0430\u0440\u0442\u0446\u0456 \u0440\u043E\u0437\u0434\u0456\u043B\u0443, \u0442\u0438\u043C\u0438 \u0437\u0432\u043E\u0440\u043E\u0442\u0430\u043C\u0438, \u044F\u043A\u0438\u043C\u0438 \u0442\u0430\u043A \u0441\u043F\u0440\u0430\u0432\u0434\u0456 \u0433\u043E\u0432\u043E\u0440\u044F\u0442\u044C \u0447\u0438 \u043F\u0438\u0448\u0443\u0442\u044C \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u044E.
+\u2022 \u0421\u043B\u043E\u0432\u0435\u0441\u043D\u0456 \u043F\u0435\u0440\u0435\u043A\u043B\u0438\u0447\u043A\u0438 (\u043E\u0434\u043D\u043E\u043A\u043E\u0440\u0435\u043D\u0435\u0432\u0456 \u0441\u043B\u043E\u0432\u0430, \u043F\u043E\u0432\u0442\u043E\u0440\u0438, \u043F\u0440\u043E\u0442\u0438\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043D\u044F, \u043F\u043E\u0432\u0442\u043E\u0440\u044E\u0432\u0430\u043D\u0456 \u0444\u043E\u0440\u043C\u0443\u043B\u0438), \u043D\u0430 \u044F\u043A\u0438\u0445 \u0442\u0440\u0438\u043C\u0430\u0454\u0442\u044C\u0441\u044F \u0434\u0443\u043C\u043A\u0430 \u0447\u0438 \u0436\u0430\u0440\u0442, \u043C\u0430\u044E\u0442\u044C \u0431\u0443\u0442\u0438 \u0432\u0456\u0434\u0447\u0443\u0442\u043D\u0456 \u0439 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u044E.
+
 \u0412\u0406\u0420\u041D\u0406\u0421\u0422\u042C:
 \u2022 \u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u043F\u0440\u043E\u043F\u0443\u0441\u043A\u0430\u0439 \u0456 \u043D\u0435 \u0434\u043E\u0434\u0430\u0432\u0430\u0439 \u0432\u0456\u0434 \u0441\u0435\u0431\u0435. \u041D\u0435 \u043F\u043E\u044F\u0441\u043D\u044E\u0439 \u0440\u0435\u0430\u043B\u0456\u0457 \u0443 \u0442\u0435\u043A\u0441\u0442\u0456 \u0432\u0441\u0442\u0430\u0432\u043A\u0430\u043C\u0438, \u044F\u043A\u0449\u043E \u043F\u0430\u0441\u043F\u043E\u0440\u0442 \u043D\u0435 \u043A\u0430\u0436\u0435 \u0456\u043D\u0430\u043A\u0448\u0435; \u0441\u0443\u043C\u043D\u0456\u0432\u043D\u0456 \u0440\u0456\u0448\u0435\u043D\u043D\u044F \u0444\u0456\u043A\u0441\u0443\u044E\u0442\u044C\u0441\u044F \u043E\u043A\u0440\u0435\u043C\u043E, \u043D\u0435 \u0432 \u0442\u0435\u043A\u0441\u0442\u0456.
 \u2022 \u0417\u0431\u0435\u0440\u0456\u0433\u0430\u0439 \u0430\u0431\u0437\u0430\u0446\u043D\u0443 \u0441\u0442\u0440\u0443\u043A\u0442\u0443\u0440\u0443: \u0441\u0442\u0456\u043B\u044C\u043A\u0438 \u0436 \u0430\u0431\u0437\u0430\u0446\u0456\u0432, \u0443 \u0442\u043E\u043C\u0443 \u0436 \u043F\u043E\u0440\u044F\u0434\u043A\u0443.
 \u2022 \u041C\u0435\u0442\u0430\u0444\u043E\u0440\u0438, \u043F\u043E\u0440\u0456\u0432\u043D\u044F\u043D\u043D\u044F, \u0456\u0434\u0456\u043E\u043C\u0438, \u0433\u0440\u0443 \u0441\u043B\u0456\u0432, \u0430\u043B\u044E\u0437\u0456\u0457 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0439 \u0437\u0430 \u0441\u0442\u0440\u0430\u0442\u0435\u0433\u0456\u044F\u043C\u0438 \u0437 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u0430: \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043D\u044F \u043E\u0431\u0440\u0430\u0437\u0443, \u044F\u043A\u0449\u043E \u0432\u0456\u043D \u0437\u0440\u043E\u0437\u0443\u043C\u0456\u043B\u0438\u0439 \u0456 \u0436\u0438\u0432\u0438\u0439 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u044E; \u0437\u0430\u043C\u0456\u043D\u0430 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0438\u043C \u043E\u0431\u0440\u0430\u0437\u043E\u043C \u0456\u0437 \u0442\u0438\u043C \u0441\u0430\u043C\u0438\u043C \u0435\u0444\u0435\u043A\u0442\u043E\u043C; \u043F\u0435\u0440\u0435\u0444\u0440\u0430\u0437\u0443\u0432\u0430\u043D\u043D\u044F; \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0456\u044F \u0432 \u0441\u0443\u0441\u0456\u0434\u043D\u044C\u043E\u043C\u0443 \u043C\u0456\u0441\u0446\u0456. \u041D\u0435 \u043F\u0435\u0440\u0435\u0442\u0432\u043E\u0440\u044E\u0439 \u0436\u0438\u0432\u0456 \u043E\u0431\u0440\u0430\u0437\u0438 \u043D\u0430 \u043A\u0430\u043D\u0446\u0435\u043B\u044F\u0440\u0441\u044C\u043A\u0443 \u043F\u0440\u043E\u0437\u0443.
+\u2022 \u041C\u0430\u0440\u043A\u0435\u0440\u0438 \u0430\u0432\u0442\u043E\u0440\u0441\u044C\u043A\u0438\u0445 \u043F\u0440\u0438\u043C\u0456\u0442\u043E\u043A \u0432\u0438\u0434\u0443 [1], [2] \u0437\u0430\u043B\u0438\u0448\u0430\u0439 \u043D\u0430 \u0442\u043E\u043C\u0443 \u0441\u0430\u043C\u043E\u043C\u0443 \u043C\u0456\u0441\u0446\u0456.
 \u2022 \u0406\u0440\u043E\u043D\u0456\u044E, \u0433\u0443\u043C\u043E\u0440, \u043F\u0430\u0444\u043E\u0441, \u0440\u0438\u0442\u043C \u0440\u0435\u0447\u0435\u043D\u044C \u0456 \u0434\u043E\u0432\u0436\u0438\u043D\u0443 \u043F\u0435\u0440\u0456\u043E\u0434\u0456\u0432 \u0432\u0456\u0434\u0442\u0432\u043E\u0440\u044E\u0439 \u0442\u0430\u043A, \u044F\u043A \u043E\u043F\u0438\u0441\u0430\u043D\u043E \u0432 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u0456 \u0456\u0434\u0456\u043E\u0441\u0442\u0438\u043B\u044E.`;
 var ANALYSIS_PARTS = [
   {
@@ -171,17 +192,60 @@ function sourceBlock(p) {
 ${p.source}
 </original_text>`;
 }
-async function callClaude(opts) {
+function buildBody(o) {
   const body = {
-    model: opts.model,
-    max_tokens: opts.maxTokens,
-    stream: true,
+    model: o.model,
+    max_tokens: o.maxTokens,
     thinking: { type: "adaptive" },
-    output_config: { effort: opts.effort },
-    system: opts.system,
-    messages: [{ role: "user", content: opts.user }]
+    output_config: { effort: o.effort },
+    system: o.system,
+    messages: [{ role: "user", content: o.user }]
   };
-  if (opts.webSearch) body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 6 }];
+  if (o.webSearch) body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 6 }];
+  return body;
+}
+var CreditError = class extends Error {
+  limit = false;
+  constructor(m) {
+    super(m);
+    this.limit = /usage limit|spend limit/i.test(m) && !/credit balance/i.test(m);
+  }
+};
+var isCreditError = (s) => /credit balance|purchase credits|billing_error|insufficient (credit|fund)|reached your specified (API )?usage limit|spend limit/i.test(s);
+var creditMessage = (e) => e.limit ? "\u0414\u043E\u0441\u044F\u0433\u043D\u0443\u0442\u043E \u043B\u0456\u043C\u0456\u0442\u0443 \u0432\u0438\u0442\u0440\u0430\u0442, \u044F\u043A\u0438\u0439 \u0442\u0438 \u0441\u0430\u043C \u0432\u0438\u0441\u0442\u0430\u0432\u0438\u0432 \u0443 Claude Console. \u041F\u0456\u0434\u043D\u0456\u043C\u0438 \u043B\u0456\u043C\u0456\u0442 (Settings \u2192 Limits) \u0456 \u043D\u0430\u0442\u0438\u0441\u043D\u0438 \xAB\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438\xBB \u2014 \u0440\u043E\u0431\u043E\u0442\u0430 \u043F\u0456\u0434\u0435 \u0437 \u0446\u044C\u043E\u0433\u043E \u0441\u0430\u043C\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u044F." : "\u0411\u0440\u0430\u043A\u0443\u0454 \u043A\u043E\u0448\u0442\u0456\u0432 \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043A\u0443 Anthropic. \u041F\u043E\u043F\u043E\u0432\u043D\u0438 \u0431\u0430\u043B\u0430\u043D\u0441 \u0456 \u043D\u0430\u0442\u0438\u0441\u043D\u0438 \xAB\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438\xBB \u2014 \u0440\u043E\u0431\u043E\u0442\u0430 \u043F\u0456\u0434\u0435 \u0437 \u0446\u044C\u043E\u0433\u043E \u0441\u0430\u043C\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u044F, \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0432\u0442\u0440\u0430\u0447\u0435\u043D\u043E.";
+var AH = () => ({ "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" });
+async function submitBatch(reqs) {
+  const r = await fetch("https://api.anthropic.com/v1/messages/batches", { method: "POST", headers: AH(), body: JSON.stringify({ requests: reqs.map((q) => ({ custom_id: q.id, params: buildBody(q.opts) })) }) });
+  const t = await r.text();
+  if (!r.ok) {
+    if (isCreditError(t)) throw new CreditError(t);
+    throw new Error(`Anthropic ${r.status}: ${t.slice(0, 500)}`);
+  }
+  return JSON.parse(t).id;
+}
+async function pollBatch(id) {
+  const r = await fetch(`https://api.anthropic.com/v1/messages/batches/${id}`, { headers: AH() });
+  if (!r.ok) throw new Error(`Anthropic batch ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  const b = await r.json();
+  if (b.processing_status !== "ended") return { done: false, counts: b.request_counts || {} };
+  const res = {};
+  const rr = await fetch(b.results_url, { headers: AH() });
+  if (!rr.ok) throw new Error(`Anthropic batch results ${rr.status}`);
+  for (const line of (await rr.text()).split("\n")) {
+    if (!line.trim()) continue;
+    const o = JSON.parse(line), m = o.result?.message, u = m?.usage || {};
+    const okk = o.result?.type === "succeeded" && m?.stop_reason !== "refusal";
+    res[o.custom_id] = {
+      ok: okk,
+      text: (m?.content || []).filter((c) => c.type === "text").map((c) => c.text).join(""),
+      usage: { input: u.input_tokens || 0, output: u.output_tokens || 0, cache_read: u.cache_read_input_tokens || 0, cache_write: u.cache_creation_input_tokens || 0, searches: 0 },
+      error: okk ? void 0 : JSON.stringify(o.result?.error || o.result?.type || "").slice(0, 300)
+    };
+  }
+  return { done: true, res };
+}
+async function callClaude(opts) {
+  const body = { ...buildBody(opts), stream: true };
   let res = null;
   for (let attempt = 0; attempt < 4; attempt++) {
     res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -195,6 +259,7 @@ async function callClaude(opts) {
       await new Promise((r) => setTimeout(r, [4e3, 12e3, 25e3][attempt]));
       continue;
     }
+    if (isCreditError(errText)) throw new CreditError(errText);
     throw new Error(`Anthropic ${res.status}: ${errText.slice(0, 500)}`);
   }
   const usage = { input: 0, output: 0, cache_read: 0, cache_write: 0, searches: 0 };
@@ -236,10 +301,13 @@ async function callClaude(opts) {
         if (ev.usage?.cache_creation_input_tokens != null) usage.cache_write = ev.usage.cache_creation_input_tokens;
         if (ev.delta?.stop_reason) stop = ev.delta.stop_reason;
       } else if (ev.type === "error") {
-        throw new Error(`Anthropic stream error: ${JSON.stringify(ev.error).slice(0, 400)}`);
+        const et = JSON.stringify(ev.error);
+        if (isCreditError(et)) throw new CreditError(et);
+        throw new Error(`Anthropic stream error: ${et.slice(0, 400)}`);
       }
     }
   }
+  if (stop === "refusal") throw new Error("\u041C\u043E\u0434\u0435\u043B\u044C \u0432\u0456\u0434\u043C\u043E\u0432\u0438\u043B\u0430\u0441\u044F \u043E\u0431\u0440\u043E\u0431\u043B\u044F\u0442\u0438 \u0446\u0435\u0439 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 (\u0441\u043F\u0440\u0430\u0446\u044E\u0432\u0430\u0432 \u0444\u0456\u043B\u044C\u0442\u0440 \u0431\u0435\u0437\u043F\u0435\u043A\u0438). \u0421\u043F\u0440\u043E\u0431\u0443\u0439 \u0456\u043D\u0448\u0443 \u043C\u043E\u0434\u0435\u043B\u044C \u0430\u0431\u043E \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0438 \u0439\u043E\u0433\u043E \u0432\u0440\u0443\u0447\u043D\u0443.");
   return { text, usage, stop };
 }
 function costOf(model, u) {
@@ -287,8 +355,9 @@ async function patch(id, fields) {
   const { error } = await db.from("lt_projects").update({ ...fields, updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", id);
   if (error) throw new Error("DB: " + error.message);
 }
-async function addCost(p, model, u, label, ms) {
-  const c = costOf(model, u);
+async function addCost(p, model, u, label, ms, half = false) {
+  const c = costOf(model, u) * (half ? 0.5 : 1);
+  await db.from("lt_ledger").insert({ ref: p.id, step: label, model, usd: +c.toFixed(5) });
   const t = p.tokens || {};
   const tokens = {
     input: (t.input || 0) + u.input,
@@ -297,7 +366,7 @@ async function addCost(p, model, u, label, ms) {
     cache_write: (t.cache_write || 0) + u.cache_write,
     searches: (t.searches || 0) + u.searches
   };
-  const log = [...p.log || [], { at: (/* @__PURE__ */ new Date()).toISOString(), step: label, model, usd: +c.toFixed(4), sec: Math.round(ms / 1e3), ...u }].slice(-300);
+  const log = [...p.log || [], { at: (/* @__PURE__ */ new Date()).toISOString(), step: label, model, half: half || void 0, usd: +c.toFixed(4), sec: Math.round(ms / 1e3), ...u }].slice(-300);
   p.cost_usd = +(Number(p.cost_usd || 0) + c).toFixed(4);
   p.tokens = tokens;
   p.log = log;
@@ -309,6 +378,981 @@ function effortFor(p, base) {
   if (a >= 2) return base === "max" || base === "xhigh" || base === "high" ? "medium" : "low";
   return base;
 }
+async function creditInfo() {
+  const { data } = await db.from("lt_config").select("value").eq("key", "balance").maybeSingle();
+  let b = null;
+  try {
+    b = JSON.parse(data?.value || "null");
+  } catch {
+  }
+  if (!b || b.usd == null) return { left: null, at: null, spent: 0 };
+  const { data: s } = await db.rpc("lt_spent_since", { p_at: b.at });
+  const spent = Number(s || 0);
+  return { left: +(Number(b.usd) - spent).toFixed(2), at: b.at, spent: +spent.toFixed(2) };
+}
+async function setBalance(usd) {
+  await db.from("lt_config").upsert({ key: "balance", value: JSON.stringify({ usd: +usd.toFixed(2), at: (/* @__PURE__ */ new Date()).toISOString() }) }, { onConflict: "key" });
+}
+var RATE = { translate: 0.2, review: 0.19, polish: 0.07, learn: 0.02 };
+function chapterEstimate(w, model, batch) {
+  const k = (PRICES[model] || PRICES["claude-opus-5-5"]).out / 20;
+  return w / 1e3 * k * (RATE.translate + (RATE.review + RATE.polish) * (batch ? 0.5 : 1) + RATE.learn);
+}
+var CYR = "\u0410-\u042F\u0430-\u044F\u0407\u0457\u0406\u0456\u0404\u0454\u0490\u0491";
+function typo(t) {
+  let s = String(t || "").replace(new RegExp(`([${CYR}])['\\u0060\u02BC\u2018\u2019\xB4](?=[${CYR}])`, "g"), "$1\u2019").replace(/\.\.\./g, "\u2026").replace(/(^|\n)[-–] ?(?=\S)/g, "$1\u2014 ").replace(/([^\d\s]) [-–] (?=\S)/g, "$1 \u2014 ");
+  if (new RegExp(`[${CYR}]`).test(s)) {
+    s = s.replace(/(^|[\s(«„—])"(?=\S)/g, "$1\xAB").replace(/"/g, "\xBB");
+    if (!s.includes("\u201E")) s = s.replace(/“/g, "\xAB").replace(/”/g, "\xBB");
+  }
+  return s.replace(/[ ]{2,}/g, " ").trim();
+}
+function fixRunningQuotes(src, uk) {
+  const cnt = (s, c) => s.split(c).length - 1;
+  const out = [...uk];
+  for (let i = 1; i < src.length; i++) {
+    const open = cnt(src[i - 1], "\u201C") > cnt(src[i - 1], "\u201D");
+    if (open && /^“/.test(src[i]) && /^«/.test(out[i] || "") && !/»[.!?…,;]*$/.test(out[i - 1] || "")) out[i] = out[i].replace(/^«\s*/, "");
+  }
+  return out;
+}
+var stem1 = (w) => {
+  const t = w.toLowerCase().replace(/[’']/g, "\u2019");
+  return t.length > 6 ? t.slice(0, -3) : t.length > 4 ? t.slice(0, -2) : t.length > 3 ? t.slice(0, -1) : t;
+};
+function hasUk(text, uk) {
+  const hay = text.toLowerCase().replace(/[']/g, "\u2019");
+  const ws = (uk.match(/[\p{L}’'-]+/gu) || []).filter((w) => w.length > 2);
+  return !ws.length || ws.every((w) => hay.includes(stem1(w)));
+}
+function termRe(src, type = "term") {
+  const e = src.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+").replace(/['’]/g, "['\u2019]");
+  return new RegExp(`(?<![A-Za-z])${e}(?:['\u2019]s|s|es)?(?![A-Za-z])`, ["name", "place"].includes(type) ? "g" : "gi");
+}
+var chosenUk = (t) => (t.chosen || []).map((c) => c.uk).filter(Boolean);
+function qa(src, uk, terms = []) {
+  const out = [];
+  const all = uk.join(" ");
+  src.forEach((s, k) => {
+    const u = stripFn(uk[k] || ""), p = k + 1;
+    if (!u.trim()) {
+      out.push({ p, kind: "\u043F\u0440\u043E\u043F\u0443\u0441\u043A", text: "\u0430\u0431\u0437\u0430\u0446 \u043D\u0435 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0435\u043D\u043E" });
+      return;
+    }
+    if (s.length > 200) {
+      const r = u.length / s.length;
+      if (r < 0.6) out.push({ p, kind: "\u043E\u0431\u0441\u044F\u0433", text: `\u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u043F\u0456\u0434\u043E\u0437\u0440\u0456\u043B\u043E \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 (${Math.round(r * 100)}% \u0432\u0456\u0434 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443): \u043F\u0435\u0440\u0435\u0432\u0456\u0440, \u0447\u0438 \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0432\u0438\u043F\u0430\u043B\u043E` });
+      else if (r > 1.6) out.push({ p, kind: "\u043E\u0431\u0441\u044F\u0433", text: `\u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u043F\u0456\u0434\u043E\u0437\u0440\u0456\u043B\u043E \u0434\u043E\u0432\u0433\u0438\u0439 (${Math.round(r * 100)}% \u0432\u0456\u0434 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443)` });
+    }
+    const digits = u.replace(/(\d)[\s.,\u00a0](?=\d)/g, "$1");
+    for (const n of s.replace(/\[\d+\]/g, "").match(/\d[\d,.]*\d|\d/g) || []) if (!digits.includes(n.replace(/[.,]/g, ""))) out.push({ p, kind: "\u0447\u0438\u0441\u043B\u043E", text: `\u0432 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0456 ${n}, \u0443 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0456 \u0446\u0438\u0444\u0440\u0430\u043C\u0438 \u043D\u0435\u043C\u0430\u0454` });
+    for (const m of s.match(/(?<!\[)\[\d+\]/g) || []) if (!u.includes(m)) out.push({ p, kind: "\u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0430", text: `\u0437\u0430\u0433\u0443\u0431\u043B\u0435\u043D\u043E \u043C\u0430\u0440\u043A\u0435\u0440 \u0430\u0432\u0442\u043E\u0440\u0441\u044C\u043A\u043E\u0457 \u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0438 ${m}` });
+    const ru = u.match(/[\p{L}]*[ыэъё][\p{L}]*/giu);
+    if (ru) out.push({ p, kind: "\u043C\u043E\u0432\u0430", text: `\u0440\u043E\u0441\u0456\u0439\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438: ${[...new Set(ru)].slice(0, 3).join(", ")}` });
+    const dbl = u.match(new RegExp(`(?<![${CYR}\u2019])([${CYR}\u2019]{3,}) \\1(?![${CYR}\u2019])`, "i"));
+    if (dbl) out.push({ p, kind: "\u043F\u043E\u0432\u0442\u043E\u0440", text: `\u043F\u043E\u0434\u0432\u043E\u0454\u043D\u0435 \u0441\u043B\u043E\u0432\u043E \xAB${dbl[1]}\xBB` });
+    for (const t of terms) {
+      const c = chosenUk(t);
+      if (!c.length) continue;
+      if (termRe(t.src, t.type).test(s) && !c.some((x) => hasUk(u, x)) && !c.some((x) => hasUk(all, x))) out.push({ p, kind: "\u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0439", text: `\xAB${t.src}\xBB \u0437\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E \u044F\u043A \xAB${c.join(" / ")}\xBB, \u0430 \u0432 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0456 \u0446\u044C\u043E\u0433\u043E \u043D\u0435\u043C\u0430\u0454` });
+    }
+  });
+  return out;
+}
+var stripFn = (t) => t.replace(/\[\^\d+\]/g, "");
+var curText = (s) => s.user || s.final || s.draft || [];
+async function saveVersion(p, label) {
+  if (!(p.segments || []).some((s) => s.final || s.user)) return;
+  await db.from("lt_versions").insert({ project_id: p.id, label, segments: p.segments });
+  const { data } = await db.from("lt_versions").select("id").eq("project_id", p.id).order("at", { ascending: false }).limit(60);
+  const old = (data || []).slice(15).map((x) => x.id);
+  if (old.length) await db.from("lt_versions").delete().in("id", old);
+}
+
+// supabase/functions/lit-translate/book.ts
+var now = () => (/* @__PURE__ */ new Date()).toISOString();
+async function patchBook(id, f) {
+  const { error } = await db.from("lt_books").update({ ...f, updated_at: now() }).eq("id", id);
+  if (error) throw new Error("DB: " + error.message);
+}
+async function bookCost(b, u, label, ms, half = false) {
+  const c = costOf(b.model, u) * (half ? 0.5 : 1);
+  await db.from("lt_ledger").insert({ ref: b.id, step: label, model: b.model, usd: +c.toFixed(5) });
+  b.cost_usd = +(Number(b.cost_usd || 0) + c).toFixed(4);
+  b.log = [...b.log || [], { at: now(), step: label, model: b.model, half: half || void 0, usd: +c.toFixed(4), sec: Math.round(ms / 1e3), ...u }].slice(-300);
+  return { cost_usd: b.cost_usd, log: b.log };
+}
+var CH_LIGHT = "id,ord,title,words,heads,stage,status,step,error,cost_usd,brief,card,proof_sec,segments,busy_until";
+async function chaptersOf(bookId, cols = CH_LIGHT) {
+  const { data, error } = await db.from("lt_projects").select(cols).eq("book_id", bookId).order("ord", { ascending: true });
+  if (error) throw new Error("DB: " + error.message);
+  return data;
+}
+async function termsOf(bookId) {
+  const { data, error } = await db.from("lt_terms").select("*").eq("book_id", bookId).order("ord", { ascending: true }).limit(1e3);
+  if (error) throw new Error("DB: " + error.message);
+  return data;
+}
+async function rulesOf(bookId) {
+  const { data } = await db.from("lt_rules").select("*").eq("book_id", bookId).order("created_at", { ascending: true }).limit(300);
+  return data || [];
+}
+function termLine(t) {
+  const c = (t.chosen || []).filter((x) => x.uk);
+  const uk = c.length > 1 ? c.map((x) => `${x.uk}${x.when ? ` (\u043A\u043E\u043B\u0438: ${x.when})` : ""}`).join(" | ") : `${c[0]?.uk || ""}${c[0]?.when ? ` (${c[0].when})` : ""}`;
+  return `- ${t.src} \u2192 ${uk}${t.gram ? `; ${t.gram}` : ""}${t.comment ? `; \u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0430 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430: ${t.comment}` : ""}`;
+}
+function rulesBlock(rules) {
+  const on = rules.filter((r) => r.active).slice(-80);
+  return on.length ? `
+
+<translator_rules>
+\u041F\u0420\u0410\u0412\u0418\u041B\u0410 \u0417 \u041F\u0420\u0410\u0412\u041E\u041A \u041F\u0415\u0420\u0415\u041A\u041B\u0410\u0414\u0410\u0427\u0410 (\u0432\u0456\u043D \u0432\u0438\u0447\u0438\u0442\u0430\u0432 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456 \u0440\u043E\u0437\u0434\u0456\u043B\u0438; \u0446\u0456 \u0440\u0456\u0448\u0435\u043D\u043D\u044F \u043E\u0431\u043E\u0432'\u044F\u0437\u043A\u043E\u0432\u0456 \u0439 \u043C\u0430\u044E\u0442\u044C \u043F\u0435\u0440\u0435\u0432\u0430\u0433\u0443 \u043D\u0430\u0434 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u043E\u043C):
+${on.map((r) => `- ${r.text}${r.before && r.after ? ` \u041F\u0440\u0438\u043A\u043B\u0430\u0434: \u0431\u0443\u043B\u043E \xAB${r.before}\xBB \u2192 \u0441\u0442\u0430\u043B\u043E \xAB${r.after}\xBB.` : ""}`).join("\n")}
+</translator_rules>` : "";
+}
+async function loadCtx(p) {
+  const [{ data: book, error }, terms, rules, chs] = await Promise.all([
+    db.from("lt_books").select("*").eq("id", p.book_id).single(),
+    termsOf(p.book_id),
+    rulesOf(p.book_id),
+    chaptersOf(p.book_id, "id,ord,title,brief")
+  ]);
+  if (error) throw new Error("DB: " + error.message);
+  p.model = book.model;
+  p.effort = book.effort;
+  p.footnotes = book.footnotes;
+  const here = terms.filter((t) => chosenUk(t).length && termRe(t.src, t.type).test(p.source));
+  p._ctx = { book, terms: here, rules, chs };
+}
+function chapterSystem(p) {
+  const { book, terms, rules, chs } = p._ctx;
+  return [
+    { type: "text", text: TRANSLATOR_CORE },
+    {
+      type: "text",
+      cache_control: { type: "ephemeral" },
+      text: `\u041A\u043D\u0438\u0433\u0430: ${book.title}${book.author ? ` \u2014 ${book.author}` : ""}${book.notes_for_ai ? `
+\u041F\u043E\u0431\u0430\u0436\u0430\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430: ${book.notes_for_ai}` : ""}
+
+<translation_passport>
+\u0417\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u0438\u0439 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0446\u044C\u043A\u0438\u0439 \u043F\u0430\u0441\u043F\u043E\u0440\u0442 \u0423\u0421\u0406\u0404\u0407 \u043A\u043D\u0438\u0433\u0438. \u041E\u0431\u043E\u0432'\u044F\u0437\u043A\u043E\u0432\u0438\u0439 \u0434\u043E \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043D\u044F.
+
+${book.passport}
+</translation_passport>
+
+<book_outline>
+${chs.map((c) => `${c.ord + 1}. ${c.title}: ${c.brief || ""}`).join("\n")}
+</book_outline>${rulesBlock(rules)}`
+    },
+    {
+      type: "text",
+      cache_control: { type: "ephemeral" },
+      text: `\u0417\u0410\u0420\u0410\u0417 \u041F\u0415\u0420\u0415\u041A\u041B\u0410\u0414\u0410\u0404\u0422\u042C\u0421\u042F \u0420\u041E\u0417\u0414\u0406\u041B ${p.ord + 1}: ${p.title}
+
+<chapter_passport>
+${p.card || ""}
+</chapter_passport>
+
+<glossary>
+\u0417\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u0438\u0439 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0435\u043C \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0439 (\u043B\u0438\u0448\u0435 \u0442\u0435, \u0449\u043E \u0442\u0440\u0430\u043F\u043B\u044F\u0454\u0442\u044C\u0441\u044F \u0432 \u0446\u044C\u043E\u043C\u0443 \u0440\u043E\u0437\u0434\u0456\u043B\u0456). \u041C\u0430\u0454 \u043F\u0435\u0440\u0435\u0432\u0430\u0433\u0443 \u043D\u0430\u0434 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u043E\u043C \u0456 \u043D\u0430\u0434 \u0431\u0443\u0434\u044C-\u044F\u043A\u043E\u044E \u0456\u043D\u0448\u043E\u044E \u0434\u0443\u043C\u043A\u043E\u044E. \u042F\u043A\u0449\u043E \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0456\u0432 \u043A\u0456\u043B\u044C\u043A\u0430, \u043E\u0431\u0438\u0440\u0430\u0439 \u0437\u0430 \u0432\u043A\u0430\u0437\u0430\u043D\u043E\u044E \u0443\u043C\u043E\u0432\u043E\u044E.
+${terms.map(termLine).join("\n") || "(\u0442\u0435\u0440\u043C\u0456\u043D\u0456\u0432 \u0456\u0437 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u044F \u0432 \u0440\u043E\u0437\u0434\u0456\u043B\u0456 \u043D\u0435\u043C\u0430\u0454)"}
+</glossary>${p.analysis ? `
+
+${p.analysis}` : ""}
+
+<original_text>
+${p.source}
+</original_text>`
+    }
+  ];
+}
+var bookMeta = (b) => [`\u041D\u0430\u0437\u0432\u0430: ${b.title}`, b.author && `\u0410\u0432\u0442\u043E\u0440: ${b.author}`, b.notes_for_ai && `\u041F\u043E\u0431\u0430\u0436\u0430\u043D\u043D\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430: ${b.notes_for_ai}`].filter(Boolean).join("\n");
+function readOpts(b, ch, briefs) {
+  return {
+    model: b.model,
+    effort: "medium",
+    maxTokens: 2e4,
+    system: [{ type: "text", text: ANALYST_SYSTEM }],
+    user: `${bookMeta(b)}
+${briefs ? `
+<previous_chapters>
+${briefs}
+</previous_chapters>
+` : ""}
+<chapter n="${ch.ord + 1}" title="${ch.title}">
+${ch.source}
+</chapter>
+
+\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u0439 \u0440\u043E\u0437\u0434\u0456\u043B \u043F\u043E\u0432\u043D\u0456\u0441\u0442\u044E \u0439 \u043F\u0456\u0434\u0433\u043E\u0442\u0443\u0439 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430 \u043A\u0430\u0440\u0442\u043A\u0443 \u0441\u0430\u043C\u0435 \u0446\u044C\u043E\u0433\u043E \u0440\u043E\u0437\u0434\u0456\u043B\u0443. \u0421\u043F\u0438\u0440\u0430\u0439\u0441\u044F \u043B\u0438\u0448\u0435 \u043D\u0430 \u0442\u0435\u043A\u0441\u0442: \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0434\u043E\u043C\u0438\u0441\u043B\u044E\u0439. \u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u0420\u0406\u0412\u041D\u041E \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456:
+<brief>2\u20133 \u0440\u0435\u0447\u0435\u043D\u043D\u044F: \u0449\u043E \u0432\u0456\u0434\u0431\u0443\u0432\u0430\u0454\u0442\u044C\u0441\u044F \u0432 \u0440\u043E\u0437\u0434\u0456\u043B\u0456 (\u0434\u043B\u044F \u0437\u043C\u0456\u0441\u0442\u0443 \u043A\u043D\u0438\u0433\u0438)</brief>
+<card>
+## \u0421\u0446\u0435\u043D\u0438
+\u0414\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0457 \u0441\u0446\u0435\u043D\u0438: \u0434\u0435 \u0439 \u043A\u043E\u043B\u0438, \u0445\u0442\u043E \u043F\u0440\u0438\u0441\u0443\u0442\u043D\u0456\u0439, \u0445\u0442\u043E \u0449\u043E \u0440\u043E\u0431\u0438\u0442\u044C \u0456 \u0437 \u043A\u0438\u043C, \u0445\u0442\u043E \u0432 \u044F\u043A\u0456\u0439 \u0440\u043E\u043B\u0456 \u0442\u0430 \u043F\u043E\u043B\u043E\u0436\u0435\u043D\u043D\u0456 (\u0449\u043E\u0431 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447 \u043D\u0435 \u043F\u0435\u0440\u0435\u043F\u043B\u0443\u0442\u0430\u0432, \u0445\u0442\u043E \u0434\u0456\u0454, \u0445\u0442\u043E \u043D\u0430 \u043A\u043E\u0433\u043E \u0432\u043A\u0430\u0437\u0443\u0454 \xAB\u0432\u0456\u043D/\u0439\u043E\u0433\u043E\xBB, \u0445\u0442\u043E \u0434\u0435 \u043F\u0435\u0440\u0435\u0431\u0443\u0432\u0430\u0454).
+## \u0420\u0435\u0433\u0456\u0441\u0442\u0440 \u0456 \u0442\u043E\u043D
+\u042F\u043A\u043E\u044E \u043C\u043E\u0432\u043E\u044E \u043D\u0430\u043F\u0438\u0441\u0430\u043D\u043E \u0440\u043E\u0437\u0434\u0456\u043B \u0456 \u0439\u043E\u0433\u043E \u0447\u0430\u0441\u0442\u0438\u043D\u0438 (\u0440\u043E\u0437\u043F\u043E\u0432\u0456\u0434\u043D\u0430, \u043F\u043E\u0431\u0443\u0442\u043E\u0432\u0430, \u043B\u0456\u0440\u0438\u0447\u043D\u0430, \u043E\u0444\u0456\u0446\u0456\u0439\u043D\u0430, \u043D\u0430\u0443\u043A\u043E\u0432\u0430, \u0440\u0435\u043B\u0456\u0433\u0456\u0439\u043D\u0430, \u043F\u0430\u0440\u043E\u0434\u0456\u0439\u043D\u0430 \u0442\u043E\u0449\u043E); \u044F\u043A \u043C\u0430\u0454 \u0437\u0432\u0443\u0447\u0430\u0442\u0438 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u044E; \u0434\u0435 \u0442\u043E\u043D \u0437\u043C\u0456\u043D\u044E\u0454\u0442\u044C\u0441\u044F; \u0447\u0438 \u0454 \u0456\u0440\u043E\u043D\u0456\u044F \u0456 \u043D\u0430 \u0447\u043E\u043C\u0443 \u0432\u043E\u043D\u0430 \u0442\u0440\u0438\u043C\u0430\u0454\u0442\u044C\u0441\u044F.
+## \u041C\u043E\u0432\u043B\u0435\u043D\u043D\u044F \u043F\u0435\u0440\u0441\u043E\u043D\u0430\u0436\u0456\u0432
+\u0425\u0442\u043E \u044F\u043A \u0433\u043E\u0432\u043E\u0440\u0438\u0442\u044C; \u0437\u0432\u0435\u0440\u0442\u0430\u043D\u043D\u044F \u0442\u0438/\u0432\u0438; \u0449\u043E \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438.
+## \u041E\u0431\u0440\u0430\u0437\u0438, \u0433\u0440\u0430 \u0441\u043B\u0456\u0432, \u0441\u043B\u043E\u0432\u0435\u0441\u043D\u0456 \u043F\u0435\u0440\u0435\u043A\u043B\u0438\u0447\u043A\u0438
+\u0426\u0438\u0442\u0430\u0442\u0430 \u2192 \u0449\u043E \u0432\u0430\u0436\u043B\u0438\u0432\u043E \u0432\u0456\u0434\u0442\u0432\u043E\u0440\u0438\u0442\u0438 (\u043F\u043E\u0432\u0442\u043E\u0440\u0438, \u043E\u0434\u043D\u043E\u043A\u043E\u0440\u0435\u043D\u0435\u0432\u0456 \u0441\u043B\u043E\u0432\u0430, \u043F\u0440\u043E\u0442\u0438\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043D\u044F, \u0444\u043E\u0440\u043C\u0443\u043B\u0438, \u0449\u043E \u043C\u043E\u0436\u0443\u0442\u044C \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u0442\u0438\u0441\u044F \u0434\u0430\u043B\u0456 \u0432 \u043A\u043D\u0438\u0437\u0456).
+## \u041F\u0430\u0441\u0442\u043A\u0438
+\u041C\u0456\u0441\u0446\u044F, \u044F\u043A\u0456 \u043B\u0435\u0433\u043A\u043E \u0437\u0440\u043E\u0437\u0443\u043C\u0456\u0442\u0438 \u0445\u0438\u0431\u043D\u043E; \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0456 \u0437\u043D\u0430\u0447\u0435\u043D\u043D\u044F; \u0445\u0438\u0431\u043D\u0456 \u0434\u0440\u0443\u0437\u0456 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430: \u0446\u0438\u0442\u0430\u0442\u0430 \u2192 \u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u0438\u0439 \u0441\u0435\u043D\u0441.
+</card>
+<terms>
+[JSON-\u043C\u0430\u0441\u0438\u0432 \u0442\u043E\u0433\u043E, \u0449\u043E \u043C\u0430\u0454 \u0431\u0443\u0442\u0438 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0435\u043D\u043E \u043E\u0434\u043D\u0430\u043A\u043E\u0432\u043E \u0432 \u0443\u0441\u0456\u0439 \u043A\u043D\u0438\u0437\u0456: {"src":"\u0442\u043E\u0447\u043D\u043E \u044F\u043A \u0443 \u0442\u0435\u043A\u0441\u0442\u0456, \u0443 \u0441\u043B\u043E\u0432\u043D\u0438\u043A\u043E\u0432\u0456\u0439 \u0444\u043E\u0440\u043C\u0456, \u0431\u0435\u0437 \u0430\u0440\u0442\u0438\u043A\u043B\u044F","type":"name|place|title|realia|term|motif|wordplay|multi","quote":"\u043A\u043E\u0440\u043E\u0442\u043A\u0430 \u0446\u0438\u0442\u0430\u0442\u0430 \u0437 \u0440\u043E\u0437\u0434\u0456\u043B\u0443","why":"\u0447\u043E\u043C\u0443 \u0446\u0435 \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u0434\u043B\u044F \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u044F"}]
+</terms>
+\u0414\u043E terms \u0431\u0435\u0440\u0438: \u0443\u0441\u0456 \u0456\u043C\u0435\u043D\u0430 \u0439 \u0442\u043E\u043F\u043E\u043D\u0456\u043C\u0438, \u043F\u043E\u0441\u0430\u0434\u0438 \u0439 \u0442\u0438\u0442\u0443\u043B\u0438, \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u0438, \u0432\u0438\u0433\u0430\u0434\u0430\u043D\u0456 \u0441\u043B\u043E\u0432\u0430, \u0440\u0435\u0430\u043B\u0456\u0457, \u0442\u0435\u0440\u043C\u0456\u043D\u0438, \u043F\u043E\u0432\u0442\u043E\u0440\u044E\u0432\u0430\u043D\u0456 \u0444\u043E\u0440\u043C\u0443\u043B\u0438, \u043F\u0440\u043E\u043C\u043E\u0432\u0438\u0441\u0442\u0456 \u043D\u0430\u0437\u0432\u0438, \u0432\u0430\u0436\u043B\u0438\u0432\u0456 \u0431\u0430\u0433\u0430\u0442\u043E\u0437\u043D\u0430\u0447\u043D\u0456 \u0441\u043B\u043E\u0432\u0430 (type "multi"). \u0417\u0432\u0438\u0447\u0430\u0439\u043D\u0438\u0445 \u0441\u043B\u0456\u0432 \u043D\u0435 \u0431\u0435\u0440\u0438. \u0417\u0430\u0437\u0432\u0438\u0447\u0430\u0439 5\u201325 \u043F\u043E\u0437\u0438\u0446\u0456\u0439. \u041A\u0430\u0440\u0442\u043A\u0430 \u2014 300\u2013700 \u0441\u043B\u0456\u0432, \u043A\u043E\u043D\u043A\u0440\u0435\u0442\u043D\u043E, \u0437 \u0446\u0438\u0442\u0430\u0442\u0430\u043C\u0438.`
+  };
+}
+async function finishRead(b, ch, text, u, ms, half = false) {
+  const card = between(text, "card"), brief = between(text, "brief");
+  if (!card || !brief) throw new Error(`\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0440\u043E\u0437\u0456\u0431\u0440\u0430\u0442\u0438 \u043A\u0430\u0440\u0442\u043A\u0443 \u0440\u043E\u0437\u0434\u0456\u043B\u0443 ${ch.ord + 1}`);
+  const cands = parseNotes(between(text, "terms")).filter((t) => t?.src).slice(0, 60);
+  await db.from("lt_projects").update({ card, brief, cands, updated_at: now() }).eq("id", ch.id);
+  await patchBook(b.id, { progress: null, ...await bookCost(b, u, `\u0447\u0438\u0442\u0430\u043D\u043D\u044F: \u0440\u043E\u0437\u0434\u0456\u043B ${ch.ord + 1}`, ms, half) });
+}
+var normTerm = (s) => s.trim().replace(/^(the|a|an)\s+/i, "").replace(/['’]s$/, "").replace(/\s+/g, " ");
+function contexts(chs, re, max = 3) {
+  const out = [];
+  for (const c of chs) {
+    for (const s of c.source.replace(/\n+/g, " ").match(/[^.!?]+[.!?]+["”’]*/g) || []) {
+      re.lastIndex = 0;
+      if (re.test(s)) {
+        out.push(`(\u0440\u043E\u0437\u0434. ${c.ord + 1}) ${s.trim().slice(0, 260)}`);
+        break;
+      }
+    }
+    if (out.length >= max) break;
+  }
+  return out;
+}
+function mergeCandidates(chs) {
+  const map = /* @__PURE__ */ new Map();
+  for (const c of chs) for (const t of c.cands || []) {
+    const src = normTerm(String(t.src));
+    if (src.length < 2 || src.length > 70) continue;
+    const k = src.toLowerCase();
+    const e = map.get(k) || { src, type: t.type || "term", quote: t.quote || "", why: t.why || "", ment: 0 };
+    e.ment++;
+    if (/^[A-Z]/.test(src) && /^[a-z]/.test(e.src)) e.src = e.src;
+    map.set(k, e);
+  }
+  const all = [...map.values()].map((e) => {
+    const re = termRe(e.src, e.type);
+    const chapters = [];
+    let count = 0;
+    for (const c of chs) {
+      const n = (c.source.match(re) || []).length;
+      if (n) {
+        chapters.push(c.ord + 1);
+        count += n;
+      }
+    }
+    return { ...e, count, chapters };
+  }).filter((e) => e.count > 0);
+  const strong = (e) => ["name", "place", "title", "wordplay", "multi", "motif"].includes(e.type);
+  return all.filter((e) => strong(e) || e.count > 1 || e.ment > 1 || e.type === "realia").sort((a, b) => +strong(b) - +strong(a) || b.count - a.count).slice(0, 260).sort((a, b) => a.chapters[0] - b.chapters[0] || b.count - a.count);
+}
+var PASS_PARTS = [
+  { key: "style", title: "\u0427\u0430\u0441\u0442\u0438\u043D\u0430 1. \u0422\u0432\u0456\u0440, \u0430\u0432\u0442\u043E\u0440, \u0456\u0434\u0456\u043E\u0441\u0442\u0438\u043B\u044C", task: `## 1. \u0417\u0430\u0433\u0430\u043B\u044C\u043D\u0430 \u0445\u0430\u0440\u0430\u043A\u0442\u0435\u0440\u0438\u0441\u0442\u0438\u043A\u0430
+\u0410\u0432\u0442\u043E\u0440, \u0440\u0456\u043A, \u0436\u0430\u043D\u0440, \u0442\u0438\u043F \u043E\u043F\u043E\u0432\u0456\u0434\u0430\u0447\u0430, \u0444\u043E\u043A\u0430\u043B\u0456\u0437\u0430\u0446\u0456\u044F, \u0447\u0430\u0441 \u0456 \u043C\u0456\u0441\u0446\u0435 \u0434\u0456\u0457, \u0430\u0434\u0440\u0435\u0441\u0430\u0442.
+## 2. \u0421\u044E\u0436\u0435\u0442, \u043A\u043E\u043C\u043F\u043E\u0437\u0438\u0446\u0456\u044F, \u0442\u0435\u043C\u0438, \u043F\u0456\u0434\u0442\u0435\u043A\u0441\u0442
+\u0421\u0442\u0438\u0441\u043B\u0438\u0439 \u0437\u043C\u0456\u0441\u0442 \u0443\u0441\u0456\u0454\u0457 \u043A\u043D\u0438\u0433\u0438, \u044F\u043A \u0432\u043E\u043D\u0430 \u043F\u043E\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0430, \u0449\u043E \u0447\u0438\u0442\u0430\u0447 \u043C\u0430\u0454 \u0437\u0440\u043E\u0437\u0443\u043C\u0456\u0442\u0438 \u0439 \u0432\u0456\u0434\u0447\u0443\u0442\u0438.
+## 3. \u0422\u043E\u043D\u0430\u043B\u044C\u043D\u0456\u0441\u0442\u044C \u0456 \u0457\u0457 \u0437\u043C\u0456\u043D\u0438
+\u0417\u0430 \u0447\u0430\u0441\u0442\u0438\u043D\u0430\u043C\u0438 \u043A\u043D\u0438\u0433\u0438, \u0437 \u043D\u043E\u043C\u0435\u0440\u0430\u043C\u0438 \u0440\u043E\u0437\u0434\u0456\u043B\u0456\u0432.
+## 4. \u0406\u0434\u0456\u043E\u0441\u0442\u0438\u043B\u044C \u0430\u0432\u0442\u043E\u0440\u0430 (\u043D\u0430\u0439\u0432\u0430\u0436\u043B\u0438\u0432\u0456\u0448\u0435, \u0437 \u0446\u0438\u0442\u0430\u0442\u0430\u043C\u0438)
+\u0421\u0438\u043D\u0442\u0430\u043A\u0441\u0438\u0441 \u0456 \u0440\u0438\u0442\u043C; \u043B\u0435\u043A\u0441\u0438\u043A\u0430 \u0439 \u0440\u0435\u0433\u0456\u0441\u0442\u0440\u0438 (\u044F\u043A\u0438\u043C\u0438 \u0440\u0456\u0437\u043D\u0438\u043C\u0438 \u043C\u043E\u0432\u0430\u043C\u0438 \u0433\u043E\u0432\u043E\u0440\u0438\u0442\u044C \u043A\u043D\u0438\u0433\u0430 \u0456 \u0434\u0435 \u0441\u0430\u043C\u0435); \u044F\u043A \u043F\u0435\u0440\u0435\u0434\u0430\u0454 \u0434\u0443\u043C\u043A\u0438; \u043C\u0435\u0445\u0430\u043D\u0456\u0437\u043C\u0438 \u0456\u0440\u043E\u043D\u0456\u0457 \u0442\u0430 \u0433\u0443\u043C\u043E\u0440\u0443; \u043E\u0431\u0440\u0430\u0437\u043D\u0456\u0441\u0442\u044C; \u0434\u0456\u0430\u043B\u043E\u0433\u0438.
+## 5. \u042F\u043A \u0432\u0456\u0434\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0446\u0435\u0439 \u0441\u0442\u0438\u043B\u044C \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u044E
+\u0414\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0457 \u0440\u0438\u0441\u0438 \u0437 \u0440\u043E\u0437\u0434\u0456\u043B\u0443 4 \u2014 \u043A\u043E\u043D\u043A\u0440\u0435\u0442\u043D\u0456 \u043C\u043E\u0432\u043D\u0456 \u0437\u0430\u0441\u043E\u0431\u0438. \u0417 \u044F\u043A\u0438\u043C \u0440\u0435\u0433\u0456\u0441\u0442\u0440\u043E\u043C \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u0457 \u043F\u0440\u043E\u0437\u0438 \u0441\u043F\u0456\u0432\u0432\u0456\u0434\u043D\u043E\u0441\u0438\u0442\u044C\u0441\u044F \u0442\u0435\u043A\u0441\u0442. \u0429\u043E \u0440\u043E\u0431\u0438\u0442\u0438, \u0449\u043E\u0431 \u0441\u0443\u0447\u0430\u0441\u043D\u0438\u0439 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0438\u0439 \u0447\u0438\u0442\u0430\u0447 \u0441\u043F\u0440\u0438\u0439\u043C\u0430\u0432 \u0442\u0435\u043A\u0441\u0442 \u043B\u0435\u0433\u043A\u043E, \u0430\u043B\u0435 \u0447\u0443\u0432 \u0430\u0432\u0442\u043E\u0440\u0430.
+\u041E\u0431\u0441\u044F\u0433: 1200\u20131800 \u0441\u043B\u0456\u0432.` },
+  { key: "people", title: "\u0427\u0430\u0441\u0442\u0438\u043D\u0430 2. \u041F\u0435\u0440\u0441\u043E\u043D\u0430\u0436\u0456, \u0441\u0442\u043E\u0441\u0443\u043D\u043A\u0438, \u0440\u0435\u0430\u043B\u0456\u0457", task: `## 6. \u041F\u0435\u0440\u0441\u043E\u043D\u0430\u0436\u0456
+\u0414\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0433\u043E, \u0445\u0442\u043E \u0434\u0456\u0454 \u0430\u0431\u043E \u0433\u043E\u0432\u043E\u0440\u0438\u0442\u044C: \u0445\u0442\u043E \u0446\u0435, \u0441\u0442\u0430\u0442\u044C, \u0432\u0456\u043A, \u0441\u0442\u0430\u0442\u0443\u0441, \u0445\u0430\u0440\u0430\u043A\u0442\u0435\u0440, \u044F\u043A \u0433\u043E\u0432\u043E\u0440\u0438\u0442\u044C, \u044F\u043A \u0446\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0442\u0438 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u044E, \u0443 \u044F\u043A\u0438\u0445 \u0440\u043E\u0437\u0434\u0456\u043B\u0430\u0445.
+## 7. \u0417\u0432\u0435\u0440\u0442\u0430\u043D\u043D\u044F
+\u0422\u0430\u0431\u043B\u0438\u0446\u044F: \u0445\u0442\u043E \u0434\u043E \u043A\u043E\u0433\u043E | \u0442\u0438/\u0432\u0438 | \u0444\u043E\u0440\u043C\u0430 \u0437\u0432\u0435\u0440\u0442\u0430\u043D\u043D\u044F (\u043A\u043B\u0438\u0447\u043D\u0438\u0439 \u0432\u0456\u0434\u043C\u0456\u043D\u043E\u043A) | \u0437 \u044F\u043A\u043E\u0433\u043E \u0440\u043E\u0437\u0434\u0456\u043B\u0443 \u0437\u043C\u0456\u043D\u044E\u0454\u0442\u044C\u0441\u044F.
+## 8. \u0421\u0432\u0456\u0442 \u043A\u043D\u0438\u0433\u0438, \u0440\u0435\u0430\u043B\u0456\u0457 \u0442\u0430 \u0456\u0441\u0442\u043E\u0440\u0438\u0447\u043D\u0438\u0439 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442
+\u0429\u043E \u0441\u0443\u0447\u0430\u0441\u043D\u0438\u0439 \u0447\u0438\u0442\u0430\u0447 \u043D\u0435 \u0437\u0440\u043E\u0437\u0443\u043C\u0456\u0454; \u0444\u0430\u043A\u0442\u0438 \u0435\u043F\u043E\u0445\u0438; \u044F\u043A \u0446\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u0432\u0430\u0442\u0438 (\u0432 \u0442\u0435\u043A\u0441\u0442\u0456, \u043F\u0440\u0438\u043C\u0456\u0442\u043A\u043E\u044E, \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u043D\u0438\u043A\u043E\u043C){{WEB}}.
+\u0406\u043C\u0435\u043D\u0430 \u0439 \u0442\u0435\u0440\u043C\u0456\u043D\u0438 \u043D\u0430\u0437\u0438\u0432\u0430\u0439 \u043C\u043E\u0432\u043E\u044E \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443: \u0457\u0445\u043D\u0456 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0438 \u0437\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0443\u044E\u0442\u044C\u0441\u044F \u043E\u043A\u0440\u0435\u043C\u043E \u0432 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0457, \u0441\u044E\u0434\u0438 \u0457\u0445 \u043D\u0435 \u0432\u043F\u0438\u0441\u0443\u0439.
+\u041E\u0431\u0441\u044F\u0433: 800\u20131500 \u0441\u043B\u0456\u0432.` },
+  { key: "imagery", title: "\u0427\u0430\u0441\u0442\u0438\u043D\u0430 3. \u041E\u0431\u0440\u0430\u0437\u043D\u0456\u0441\u0442\u044C, \u043C\u043E\u0442\u0438\u0432\u0438, \u0441\u043B\u043E\u0432\u0435\u0441\u043D\u0456 \u043F\u0435\u0440\u0435\u043A\u043B\u0438\u0447\u043A\u0438", task: `## 9. \u041D\u0430\u0441\u043A\u0440\u0456\u0437\u043D\u0456 \u043C\u043E\u0442\u0438\u0432\u0438 \u0439 \u043F\u043E\u0432\u0442\u043E\u0440\u044E\u0432\u0430\u043D\u0456 \u0444\u043E\u0440\u043C\u0443\u043B\u0438
+\u0423\u0441\u0435, \u0449\u043E \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u0454\u0442\u044C\u0441\u044F \u0432 \u043A\u043D\u0438\u0437\u0456 (\u0441\u043B\u043E\u0432\u0430, \u0432\u0438\u0441\u043B\u043E\u0432\u0438, \u043E\u0431\u0440\u0430\u0437\u0438, \u043F\u0440\u043E\u0442\u0438\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043D\u044F): \u0446\u0438\u0442\u0430\u0442\u0438, \u043D\u043E\u043C\u0435\u0440\u0438 \u0440\u043E\u0437\u0434\u0456\u043B\u0456\u0432, \u0447\u043E\u043C\u0443 \u043F\u043E\u0432\u0442\u043E\u0440 \u0432\u0430\u0436\u043B\u0438\u0432\u0438\u0439. \u041F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447 \u043C\u0443\u0441\u0438\u0442\u044C \u043F\u0435\u0440\u0435\u0434\u0430\u0442\u0438 \u0457\u0445 \u043E\u0434\u043D\u0430\u043A\u043E\u0432\u043E.
+## 10. \u0413\u0440\u0430 \u0441\u043B\u0456\u0432 \u0456 \u043F\u0440\u043E\u043C\u043E\u0432\u0438\u0441\u0442\u0456 \u043D\u0430\u0437\u0432\u0438
+\u042F\u043A \u0432\u043E\u043D\u0430 \u0432\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u0430 (\u0430\u043D\u0430\u0433\u0440\u0430\u043C\u0438, \u043F\u0435\u0440\u0435\u0432\u0435\u0440\u0442\u043D\u0456, \u043D\u0430\u0442\u044F\u043A\u0438) \u0456 \u044F\u043A\u0438\u0439 \u043F\u0440\u0438\u043D\u0446\u0438\u043F \u0432\u0456\u0434\u0442\u0432\u043E\u0440\u0435\u043D\u043D\u044F \u043E\u0431\u0440\u0430\u0442\u0438 \u0434\u043B\u044F \u0432\u0441\u0456\u0454\u0457 \u043A\u043D\u0438\u0433\u0438; \u0430\u043B\u044C\u0442\u0435\u0440\u043D\u0430\u0442\u0438\u0432\u0438 \u0437 \u043F\u043B\u044E\u0441\u0430\u043C\u0438 \u0439 \u043C\u0456\u043D\u0443\u0441\u0430\u043C\u0438.
+## 11. \u041C\u0435\u0442\u0430\u0444\u043E\u0440\u0438, \u043F\u043E\u0440\u0456\u0432\u043D\u044F\u043D\u043D\u044F, \u0430\u043B\u044E\u0437\u0456\u0457, \u0446\u0438\u0442\u0430\u0442\u0438
+\u041D\u0430\u0439\u0432\u0430\u0436\u043B\u0438\u0432\u0456\u0448\u0456 \u0439 \u043D\u0430\u0439\u0441\u043A\u043B\u0430\u0434\u043D\u0456\u0448\u0456: \u0446\u0438\u0442\u0430\u0442\u0430 | \u0440\u043E\u0437\u0434\u0456\u043B | \u0437\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0439 \u0444\u0443\u043D\u043A\u0446\u0456\u044F | \u0441\u0442\u0440\u0430\u0442\u0435\u0433\u0456\u044F. \u0414\u043B\u044F \u0430\u043B\u044E\u0437\u0456\u0439 \u2014 \u0434\u0436\u0435\u0440\u0435\u043B\u043E.
+\u041E\u0431\u0441\u044F\u0433: 1000\u20131800 \u0441\u043B\u0456\u0432.` },
+  { key: "strategy", title: "\u0427\u0430\u0441\u0442\u0438\u043D\u0430 4. \u0421\u0442\u0440\u0430\u0442\u0435\u0433\u0456\u044F \u0442\u0430 \u043F\u0430\u0441\u0442\u043A\u0438", task: `## 12. \u041E\u0431\u043E\u0432'\u044F\u0437\u043A\u043E\u0432\u0456 \u043F\u0440\u0430\u0432\u0438\u043B\u0430 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0443 \u0446\u0456\u0454\u0457 \u043A\u043D\u0438\u0433\u0438
+12\u201320 \u043A\u043E\u043D\u043A\u0440\u0435\u0442\u043D\u0438\u0445 \u043F\u0440\u0430\u0432\u0438\u043B \u0441\u0430\u043C\u0435 \u0434\u043B\u044F \u043D\u0435\u0457.
+## 13. \u041F\u0430\u0441\u0442\u043A\u0438
+\u0425\u0438\u0431\u043D\u0456 \u0434\u0440\u0443\u0437\u0456, \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0456 \u0437\u043D\u0430\u0447\u0435\u043D\u043D\u044F, \u0434\u0432\u043E\u0437\u043D\u0430\u0447\u043D\u043E\u0441\u0442\u0456, \u043C\u0456\u0441\u0446\u044F, \u0434\u0435 \u043B\u0435\u0433\u043A\u043E \u0437\u0456\u043F\u0441\u0443\u0432\u0430\u0442\u0438 \u0436\u0430\u0440\u0442 \u0430\u0431\u043E \u043B\u043E\u0433\u0456\u043A\u0443 \u0441\u0446\u0435\u043D\u0438: \u0446\u0438\u0442\u0430\u0442\u0430 | \u0440\u043E\u0437\u0434\u0456\u043B | \u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u0435 \u0440\u0456\u0448\u0435\u043D\u043D\u044F.
+## 14. \u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0438 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430
+\u0429\u043E \u0441\u043F\u0440\u0430\u0432\u0434\u0456 \u043F\u043E\u0442\u0440\u0435\u0431\u0443\u0454 \u0432\u0438\u043D\u043E\u0441\u043A\u0438, \u0430 \u0449\u043E \u043D\u0456.
+\u041E\u0431\u0441\u044F\u0433: 800\u20131400 \u0441\u043B\u0456\u0432.` }
+];
+var bookTok = (chs) => chs.reduce((a, c) => a + words(c.source), 0) * 1.4;
+function wholeBookBlock(b, chs) {
+  const full = bookTok(chs) < 6e5;
+  return { type: "text", cache_control: { type: "ephemeral" }, text: `${bookMeta(b)}
+
+<book>
+${chs.map((c) => `<chapter n="${c.ord + 1}" title="${c.title}">
+${full ? c.source : `${c.brief}
+${c.card}`}
+</chapter>`).join("\n\n")}
+</book>` };
+}
+function checkQuotes(md, chs) {
+  const n = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const hay = n(chs.map((c) => c.source).join(" "));
+  const bad = [];
+  for (const m of md.matchAll(/[“"«]([A-Za-z][^”"»\n]{14,300})[”"»]/g)) {
+    if (/[А-Яа-яіїєґ]/.test(m[1])) continue;
+    const parts = m[1].split(/…|\.\.\.|\[[^\]]*\]/).map(n).filter((x) => x.split(" ").length >= 4);
+    if (parts.length && !parts.every((x) => hay.includes(x))) bad.push(m[1].slice(0, 160));
+  }
+  return [...new Set(bad)].slice(0, 30);
+}
+async function stepPass(b, chs, k) {
+  const part = PASS_PARTS[k], t0 = Date.now(), prev = (b.passport_parts || []).slice(0, k).join("\n\n");
+  const web = k === 1 && b.web_research;
+  const r = await callClaude({
+    model: b.model,
+    effort: b.effort,
+    maxTokens: 24e3,
+    webSearch: web,
+    system: [{ type: "text", text: ANALYST_SYSTEM }, wholeBookBlock(b, chs)],
+    user: `${prev ? `<passport_so_far>
+${prev}
+</passport_so_far>
+
+` : ""}\u0422\u0438 \u043C\u0430\u0454\u0448 \u043F\u0435\u0440\u0435\u0434 \u0441\u043E\u0431\u043E\u044E \u0432\u0441\u044E \u043A\u043D\u0438\u0433\u0443. \u0421\u043A\u043B\u0430\u0434\u0438 ${part.title.replace(".", ":")} \xAB\u041F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0446\u044C\u043A\u043E\u0433\u043E \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u0430 \u043A\u043D\u0438\u0433\u0438\xBB \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u044E (markdown). \u041F\u0430\u0441\u043F\u043E\u0440\u0442 \u043C\u0430\u0454 \u0442\u043E\u0447\u043D\u043E \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0442\u0438 \u0441\u0430\u043C\u043E\u043C\u0443 \u0442\u0432\u043E\u0440\u0443: \u043A\u043E\u0436\u043D\u0435 \u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u043F\u0440\u043E \u0442\u0435\u043A\u0441\u0442 \u043F\u0456\u0434\u043A\u0440\u0456\u043F\u043B\u044E\u0439 \u0434\u043E\u0441\u043B\u0456\u0432\u043D\u043E\u044E \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u044E \u0446\u0438\u0442\u0430\u0442\u043E\u044E \u0432 \u043B\u0430\u043F\u043A\u0430\u0445 \u201C\u2026\u201D \u0437 \u043D\u043E\u043C\u0435\u0440\u043E\u043C \u0440\u043E\u0437\u0434\u0456\u043B\u0443; \u0447\u043E\u0433\u043E \u0432 \u0442\u0435\u043A\u0441\u0442\u0456 \u043D\u0435\u043C\u0430\u0454, \u0442\u043E\u0433\u043E \u043D\u0435 \u043F\u0438\u0448\u0438. \u041D\u0435 \u043F\u043E\u0432\u0442\u043E\u0440\u044E\u0439 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0445 \u0447\u0430\u0441\u0442\u0438\u043D.
+
+${part.task.replace("{{WEB}}", web ? " (\u0444\u0430\u043A\u0442\u0438 \u0437\u0432\u0456\u0440 \u0443 \u0432\u0435\u0431\u043F\u043E\u0448\u0443\u043A\u0443)" : "")}
+
+\u041F\u043E\u0447\u043D\u0438 \u043E\u0434\u0440\u0430\u0437\u0443 \u0456\u0437 \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043A\u0430 \xAB# ${part.title}\xBB.`,
+    onText: (f2) => {
+      patchBook(b.id, { progress: f2.slice(-4e3) }).catch(() => {
+      });
+    }
+  });
+  const parts = [...b.passport_parts || []];
+  parts[k] = r.text.trim();
+  const f = { passport_parts: parts, progress: null, ...await bookCost(b, r.usage, `\u043F\u0430\u0441\u043F\u043E\u0440\u0442: ${part.key}`, Date.now() - t0) };
+  if (k === PASS_PARTS.length - 1) {
+    f.passport = parts.join("\n\n---\n\n");
+    f.passport_checks = checkQuotes(f.passport, chs);
+  }
+  await patchBook(b.id, f);
+}
+var TERM_BATCH = 18;
+async function stepTerms(b, chs, terms) {
+  const t0 = Date.now();
+  const todo = terms.filter((t) => !(t.variants || []).length).slice(0, TERM_BATCH);
+  const done = terms.filter((t) => (t.variants || []).length);
+  const r = await callClaude({
+    model: b.model,
+    effort: "medium",
+    maxTokens: 2e4,
+    system: [
+      { type: "text", text: `${ANALYST_SYSTEM}
+
+\u0422\u0438 \u0433\u043E\u0442\u0443\u0454\u0448 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0439 \u043A\u043D\u0438\u0433\u0438 \u0443 \u0432\u0438\u0433\u043B\u044F\u0434\u0456 \u0442\u0435\u0441\u0442\u0443: \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447-\u043B\u044E\u0434\u0438\u043D\u0430 \u043E\u0431\u0438\u0440\u0430\u0442\u0438\u043C\u0435 \u0432\u0430\u0440\u0456\u0430\u043D\u0442 \u0430\u0431\u043E \u0432\u043F\u0438\u0448\u0435 \u0441\u0432\u0456\u0439. \u041F\u0440\u0430\u0432\u043E\u043F\u0438\u0441 2019 \u0440\u043E\u043A\u0443.` },
+      { type: "text", text: `${bookMeta(b)}
+
+<passport>
+${b.passport}
+</passport>`, cache_control: { type: "ephemeral" } }
+    ],
+    user: `${done.length ? `\u0423\u0436\u0435 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u043E\u0432\u0430\u043D\u043E \u0434\u043B\u044F \u0456\u043D\u0448\u0438\u0445 \u043F\u043E\u0437\u0438\u0446\u0456\u0439 (\u0442\u0440\u0438\u043C\u0430\u0439\u0441\u044F \u0442\u043E\u0433\u043E \u0441\u0430\u043C\u043E\u0433\u043E \u043F\u0440\u0438\u043D\u0446\u0438\u043F\u0443):
+${done.slice(-120).map((t) => `${t.src} \u2192 ${chosenUk(t).join(" / ") || t.variants[t.rec || 0]?.uk}`).join("\n")}
+
+` : ""}\u041F\u043E\u0437\u0438\u0446\u0456\u0457:
+${todo.map((t, i) => `${i + 1}. ${t.src} [${t.type}; \u0437\u0433\u0430\u0434\u043E\u043A: ${t.count}; \u0440\u043E\u0437\u0434\u0456\u043B\u0438: ${(t.chapters || []).slice(0, 8).join(", ")}] ${t.why || ""}
+${contexts(chs, termRe(t.src, t.type)).map((c) => "   " + c).join("\n")}`).join("\n")}
+
+\u0414\u043B\u044F \u043A\u043E\u0436\u043D\u043E\u0457 \u043F\u043E\u0437\u0438\u0446\u0456\u0457 \u0434\u0430\u0439 \u0441\u043F\u0440\u0430\u0432\u0434\u0456 \u0440\u0456\u0437\u043D\u0456 \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0443, \u0430 \u043D\u0435 \u043A\u043E\u0441\u043C\u0435\u0442\u0438\u0447\u043D\u0456 \u0432\u0456\u0434\u043C\u0456\u043D\u043D\u043E\u0441\u0442\u0456:
+- \u0441\u043F\u0456\u0440\u043D\u0435 (\u043F\u0440\u043E\u043C\u043E\u0432\u0438\u0441\u0442\u0456 \u0439 \u0432\u0438\u0433\u0430\u0434\u0430\u043D\u0456 \u0456\u043C\u0435\u043D\u0430, \u0433\u0440\u0430 \u0441\u043B\u0456\u0432, \u0440\u0435\u0430\u043B\u0456\u0457, \u043F\u043E\u0441\u0430\u0434\u0438, \u043F\u043E\u0432\u0442\u043E\u0440\u044E\u0432\u0430\u043D\u0456 \u0444\u043E\u0440\u043C\u0443\u043B\u0438) \u2014 3\u20134 \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438 \u0437 \u0440\u0456\u0437\u043D\u0438\u043C\u0438 \u0441\u0442\u0440\u0430\u0442\u0435\u0433\u0456\u044F\u043C\u0438;
+- \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u0435 \u0456\u043C'\u044F \u0447\u0438 \u0442\u043E\u043F\u043E\u043D\u0456\u043C \u0437 \u0443\u0441\u0442\u0430\u043B\u0435\u043D\u043E\u044E \u0444\u043E\u0440\u043C\u043E\u044E \u2014 1\u20132 \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438 \u0456 "sure": true;
+- \u0431\u0430\u0433\u0430\u0442\u043E\u0437\u043D\u0430\u0447\u043D\u0435 \u0441\u043B\u043E\u0432\u043E, \u044F\u043A\u0435 \u0432 \u0440\u0456\u0437\u043D\u0438\u0445 \u043C\u0456\u0441\u0446\u044F\u0445 \u0442\u0440\u0435\u0431\u0430 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0442\u0438 \u043F\u043E-\u0440\u0456\u0437\u043D\u043E\u043C\u0443, \u2014 "multi": true \u0456 \u0432 \u043A\u043E\u0436\u043D\u043E\u043C\u0443 \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0456 "when": \u043A\u043E\u043B\u0438 \u0441\u0430\u043C\u0435 \u0432\u0456\u043D \u0434\u043E\u0440\u0435\u0447\u043D\u0438\u0439.
+\u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u0420\u0406\u0412\u041D\u041E \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456:
+<glossary>
+[{"n": \u043D\u043E\u043C\u0435\u0440 \u043F\u043E\u0437\u0438\u0446\u0456\u0457, "variants": [{"uk": "\u0432\u0430\u0440\u0456\u0430\u043D\u0442", "note": "\u0441\u0442\u0440\u0430\u0442\u0435\u0433\u0456\u044F \u0442\u0430 \u0435\u0444\u0435\u043A\u0442, \u0434\u043E 12 \u0441\u043B\u0456\u0432", "when": "\u043B\u0438\u0448\u0435 \u0434\u043B\u044F multi: \u0443\u043C\u043E\u0432\u0430"}], "rec": \u0456\u043D\u0434\u0435\u043A\u0441 \u043D\u0430\u0439\u043A\u0440\u0430\u0449\u043E\u0433\u043E \u0437 0, "why": "\u043E\u0434\u043D\u0435 \u0440\u0435\u0447\u0435\u043D\u043D\u044F, \u0447\u043E\u043C\u0443 \u0441\u0430\u043C\u0435 \u0432\u0456\u043D", "gram": "\u0440\u0456\u0434, \u0447\u0438\u0441\u043B\u043E, \u044F\u043A \u0432\u0456\u0434\u043C\u0456\u043D\u044E\u0454\u0442\u044C\u0441\u044F (\u043A\u043E\u0440\u043E\u0442\u043A\u043E)", "multi": true|false, "sure": true|false}]
+</glossary>`,
+    onText: (f) => {
+      patchBook(b.id, { progress: f.slice(-3e3) }).catch(() => {
+      });
+    }
+  });
+  const arr = parseNotes(between(r.text, "glossary"));
+  let got = 0;
+  for (const it of arr) {
+    const t = todo[(+it.n || 0) - 1];
+    const vs = (it.variants || []).filter((v) => v?.uk).slice(0, 5).map((v) => ({ uk: typo(String(v.uk)), note: v.note || "", when: v.when || "" }));
+    if (!t || !vs.length) continue;
+    got++;
+    await db.from("lt_terms").update({ variants: vs, rec: Math.min(vs.length - 1, Math.max(0, +it.rec || 0)), advice: it.why || "", gram: it.gram || "", multi: !!it.multi, sure: !!it.sure && !it.multi }).eq("id", t.id);
+  }
+  if (!got) throw new Error("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0440\u043E\u0437\u0456\u0431\u0440\u0430\u0442\u0438 \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u044F");
+  await patchBook(b.id, { progress: null, ...await bookCost(b, r.usage, "\u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0439: \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438", Date.now() - t0) });
+}
+async function stepSync(b, terms) {
+  const t0 = Date.now();
+  const ch = terms.filter((t) => {
+    const c = chosenUk(t);
+    const rec = t.variants?.[t.rec || 0]?.uk;
+    return t.origin === "user" || c.length > 1 || c[0] !== rec;
+  });
+  const f = { sync_pending: false };
+  if (ch.length) {
+    const r = await callClaude({
+      model: b.model,
+      effort: "medium",
+      maxTokens: 12e3,
+      system: [{ type: "text", text: ANALYST_SYSTEM }],
+      user: `<passport>
+${b.passport}
+</passport>
+
+\u041F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447 \u0437\u0430\u0442\u0432\u0435\u0440\u0434\u0438\u0432 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0439 \u0456 \u043E\u0431\u0440\u0430\u0432 \u043D\u0435 \u0442\u0435, \u0449\u043E \u0440\u0430\u0434\u0438\u0432 \u0430\u043D\u0430\u043B\u0456\u0437:
+${ch.map(termLine).join("\n")}
+
+\u0423\u0437\u0433\u043E\u0434\u044C \u043F\u0430\u0441\u043F\u043E\u0440\u0442 \u0456\u0437 \u0446\u0438\u043C \u0432\u0438\u0431\u043E\u0440\u043E\u043C. \u0417\u043C\u0456\u043D\u044E\u0439 \u043B\u0438\u0448\u0435 \u0440\u0456\u0448\u0435\u043D\u043D\u044F \u0449\u043E\u0434\u043E \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0443 (\u0440\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u043E\u0432\u0430\u043D\u0456 \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438, \u043F\u0440\u0438\u043D\u0446\u0438\u043F \u043F\u0435\u0440\u0435\u0434\u0430\u0447\u0456 \u0456\u043C\u0435\u043D, \u043F\u0440\u0430\u0432\u0438\u043B\u0430 \u0441\u0442\u0440\u0430\u0442\u0435\u0433\u0456\u0457), \u044F\u043A\u0438\u043C \u043D\u043E\u0432\u0438\u0439 \u0432\u0438\u0431\u0456\u0440 \u0441\u0443\u043F\u0435\u0440\u0435\u0447\u0438\u0442\u044C. \u041E\u043F\u0438\u0441 \u0441\u0430\u043C\u043E\u0433\u043E \u0442\u0432\u043E\u0440\u0443, \u0446\u0438\u0442\u0430\u0442\u0438 \u0439 \u0445\u0430\u0440\u0430\u043A\u0442\u0435\u0440\u0438\u0441\u0442\u0438\u043A\u0438 \u043D\u0435 \u0447\u0456\u043F\u0430\u0439. \u042F\u043A\u0449\u043E \u0441\u0443\u043F\u0435\u0440\u0435\u0447\u043D\u043E\u0441\u0442\u0435\u0439 \u043D\u0435\u043C\u0430\u0454 \u2014 \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u0439 \u043C\u0430\u0441\u0438\u0432.
+<edits>
+[{"before":"\u0442\u043E\u0447\u043D\u0430 \u0446\u0438\u0442\u0430\u0442\u0430 \u0437 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u0430, \u0441\u0438\u043C\u0432\u043E\u043B \u0443 \u0441\u0438\u043C\u0432\u043E\u043B","after":"\u043D\u043E\u0432\u0438\u0439 \u0442\u0435\u043A\u0441\u0442"}]
+</edits>`
+    });
+    let pass = b.passport;
+    const done = [];
+    for (const e of parseNotes(between(r.text, "edits"))) if (e?.before && pass.includes(e.before)) {
+      pass = pass.replace(e.before, () => e.after ?? "");
+      done.push(e);
+    }
+    f.passport = pass;
+    f.sync_log = done;
+    f.passport_prev = b.passport;
+    Object.assign(f, await bookCost(b, r.usage, "\u043F\u0430\u0441\u043F\u043E\u0440\u0442 \u043F\u0456\u0434 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0439", Date.now() - t0));
+  }
+  await patchBook(b.id, f);
+}
+function chapterDiff(p) {
+  const out = [];
+  (p.segments || []).forEach((s, i) => (s.ai || []).forEach((a, k) => {
+    const u = curText(s)[k] || "";
+    if (stripFn(a).trim() !== stripFn(u).trim()) out.push({ src: s.src[k], ai: stripFn(a), user: stripFn(u) });
+  }));
+  return out;
+}
+async function stepLearn(p, addCost2, patch2) {
+  const t0 = Date.now(), d = chapterDiff(p).slice(0, 80);
+  const { rules, terms } = p._ctx;
+  const r = await callClaude({
+    model: p.model,
+    effort: "medium",
+    maxTokens: 12e3,
+    system: [{ type: "text", text: "\u0422\u0438 \u2014 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440, \u044F\u043A\u0438\u0439 \u0443\u0447\u0438\u0442\u044C\u0441\u044F \u043D\u0430 \u043F\u0440\u0430\u0432\u043A\u0430\u0445 \u0434\u043E\u0441\u0432\u0456\u0434\u0447\u0435\u043D\u043E\u0433\u043E \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430 \u0445\u0443\u0434\u043E\u0436\u043D\u044C\u043E\u0457 \u043B\u0456\u0442\u0435\u0440\u0430\u0442\u0443\u0440\u0438 (EN\u2192UK). \u0422\u0432\u043E\u0454 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u2014 \u0437\u0440\u043E\u0437\u0443\u043C\u0456\u0442\u0438, \u0449\u043E \u0441\u0430\u043C\u0435 \u0439\u043E\u0433\u043E \u043D\u0435 \u0432\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043B\u043E, \u0456 \u0441\u0444\u043E\u0440\u043C\u0443\u043B\u044E\u0432\u0430\u0442\u0438 \u0446\u0435 \u0442\u0430\u043A, \u0449\u043E\u0431 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0456 \u0440\u043E\u0437\u0434\u0456\u043B\u0438 \u043E\u0434\u0440\u0430\u0437\u0443 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u043B\u0438\u0441\u044F \u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u043E. \u041D\u0435 \u0443\u0437\u0430\u0433\u0430\u043B\u044C\u043D\u044E\u0439 \u043D\u0430\u0434\u043C\u0456\u0440\u0443: \u043E\u0434\u043D\u0430 \u043F\u0440\u0430\u0432\u043A\u0430 \u0449\u0435 \u043D\u0435 \u043F\u0440\u0430\u0432\u0438\u043B\u043E, \u044F\u043A\u0449\u043E \u0437 \u043D\u0435\u0457 \u043D\u0435 \u0432\u0438\u0434\u043D\u043E \u043F\u0440\u0438\u043D\u0446\u0438\u043F\u0443." }],
+    user: `\u041F\u0440\u0430\u0432\u043A\u0438 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430 \u0432 \u0440\u043E\u0437\u0434\u0456\u043B\u0456 ${p.ord + 1}:
+${d.map((x, i) => `#${i + 1}
+\u041E\u0440\u0438\u0433\u0456\u043D\u0430\u043B: ${x.src}
+\u0411\u0443\u043B\u043E (\u0428\u0406): ${x.ai}
+\u0421\u0442\u0430\u043B\u043E (\u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447): ${x.user}`).join("\n\n")}
+
+\u0427\u0438\u043D\u043D\u0438\u0439 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0439 \u0440\u043E\u0437\u0434\u0456\u043B\u0443:
+${terms.map(termLine).join("\n") || "\u2014"}
+\u0427\u0438\u043D\u043D\u0456 \u043F\u0440\u0430\u0432\u0438\u043B\u0430:
+${rules.filter((x) => x.active).map((x) => "- " + x.text).join("\n") || "\u2014"}
+
+\u041F\u043E\u0434\u0456\u043B\u0438 \u043F\u0440\u0430\u0432\u043A\u0438 \u043D\u0430 \u0442\u0440\u0438 \u0432\u0438\u0434\u0438:
+- "term": \u0441\u043B\u043E\u0432\u043E \u0447\u0438 \u0456\u043C'\u044F \u043D\u0430\u0434\u0430\u043B\u0456 \u0442\u0440\u0435\u0431\u0430 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0442\u0438 \u0456\u043D\u0430\u043A\u0448\u0435 \u2192 {"kind":"term","src":"\u0430\u043D\u0433\u043B\u0456\u0439\u0441\u044C\u043A\u043E\u044E, \u0441\u043B\u043E\u0432\u043D\u0438\u043A\u043E\u0432\u0430 \u0444\u043E\u0440\u043C\u0430","uk":"\u043D\u043E\u0432\u0438\u0439 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434","why":"..."}
+- "rule": \u043F\u0440\u0438\u043D\u0446\u0438\u043F \u0441\u0442\u0438\u043B\u044E, \u0441\u0438\u043D\u0442\u0430\u043A\u0441\u0438\u0441\u0443 \u0447\u0438 \u043B\u0435\u043A\u0441\u0438\u043A\u0438, \u044F\u043A\u0438\u0439 \u0432\u0430\u0440\u0442\u043E \u0437\u0430\u0441\u0442\u043E\u0441\u043E\u0432\u0443\u0432\u0430\u0442\u0438 \u0434\u0430\u043B\u0456 \u2192 {"kind":"rule","text":"\u043F\u0440\u0430\u0432\u0438\u043B\u043E \u043E\u0434\u043D\u0438\u043C \u043D\u0430\u043A\u0430\u0437\u043E\u0432\u0438\u043C \u0440\u0435\u0447\u0435\u043D\u043D\u044F\u043C, \u043A\u043E\u043D\u043A\u0440\u0435\u0442\u043D\u0435 \u0439 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043D\u0435","before":"\u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 \u0431\u0443\u043B\u043E","after":"\u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 \u0441\u0442\u0430\u043B\u043E","why":"\u0437 \u0447\u043E\u0433\u043E \u0432\u0438\u0434\u043D\u043E, \u0449\u043E \u0446\u0435 \u043F\u0440\u0438\u043D\u0446\u0438\u043F"}
+- "once": \u0440\u0430\u0437\u043E\u0432\u0430 \u043F\u0440\u0430\u0432\u043A\u0430 \u0446\u044C\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u044F \u2192 {"kind":"once","text":"\u0449\u043E \u0437\u043C\u0456\u043D\u0435\u043D\u043E, \u043A\u043E\u0440\u043E\u0442\u043A\u043E"}
+\u041D\u0435 \u0434\u0443\u0431\u043B\u044E\u0439 \u0447\u0438\u043D\u043D\u0438\u0445 \u043F\u0440\u0430\u0432\u0438\u043B \u0456 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u044F. \u041E\u0431'\u0454\u0434\u043D\u0443\u0439 \u043E\u0434\u043D\u0430\u043A\u043E\u0432\u0456. \u041D\u0435 \u0431\u0456\u043B\u044C\u0448\u0435 12 \u043F\u0440\u0430\u0432\u0438\u043B.
+<lessons>
+[JSON-\u043C\u0430\u0441\u0438\u0432]
+</lessons>`
+  });
+  const lessons = parseNotes(between(r.text, "lessons")).filter((x) => ["term", "rule", "once"].includes(x?.kind)).map((x, k) => ({ ...x, k, on: x.kind !== "once" }));
+  await patch2(p.id, { lessons, stage: "lessons", progress: null, ...await addCost2(p, p.model, r.usage, "\u043F\u0430\u043C'\u044F\u0442\u044C \u043F\u0440\u0430\u0432\u043E\u043A", Date.now() - t0) });
+}
+function finalChunks(chs) {
+  const out = [];
+  let cur = [], n = 0;
+  for (const c of chs) {
+    if (cur.length && n + c.words > 2e4) {
+      out.push(cur);
+      cur = [];
+      n = 0;
+    }
+    cur.push(c.id);
+    n += c.words;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+var flat = (c) => (c.segments || []).flatMap((s) => curText(s));
+async function stepFinal(b, chs, terms, k) {
+  const t0 = Date.now(), fin = b.final, part = fin.chunks[k];
+  const cs = chs.filter((c) => part.ids.includes(c.id));
+  const facts = fin.chunks.slice(0, k).map((x) => x.facts).filter(Boolean).join("\n");
+  const r = await callClaude({
+    model: b.model,
+    effort: "medium",
+    maxTokens: 2e4,
+    system: [{ type: "text", text: "\u0422\u0438 \u2014 \u0432\u0438\u043F\u0443\u0441\u043A\u043E\u0432\u0438\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u0433\u043E \u0432\u0438\u0434\u0430\u0432\u043D\u0438\u0446\u0442\u0432\u0430. \u041F\u0435\u0440\u0435\u0434 \u0434\u0440\u0443\u043A\u043E\u043C \u0442\u0438 \u0437\u0432\u0456\u0440\u044F\u0454\u0448 \u0443\u0432\u0435\u0441\u044C \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u043A\u043D\u0438\u0433\u0438 \u043D\u0430 \u0432\u043D\u0443\u0442\u0440\u0456\u0448\u043D\u044E \u0443\u0437\u0433\u043E\u0434\u0436\u0435\u043D\u0456\u0441\u0442\u044C \u0456 \u043C\u043E\u0432\u043D\u0443 \u0447\u0438\u0441\u0442\u043E\u0442\u0443. \u0422\u0435\u043A\u0441\u0442 \u0443\u0436\u0435 \u0432\u0438\u0447\u0438\u0442\u0430\u0432 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447: \u043D\u0435 \u043F\u0435\u0440\u0435\u043F\u0438\u0441\u0443\u0439 \u0441\u0442\u0438\u043B\u044C, \u043B\u043E\u0432\u0438 \u043B\u0438\u0448\u0435 \u0441\u043F\u0440\u0430\u0432\u0436\u043D\u0456 \u043F\u043E\u043C\u0438\u043B\u043A\u0438." }],
+    user: `\u041A\u043D\u0438\u0433\u0430: ${b.title}
+
+<glossary>
+${terms.filter((t) => chosenUk(t).length).map(termLine).join("\n")}
+</glossary>
+${facts ? `
+<facts_from_previous_chapters>
+${facts}
+</facts_from_previous_chapters>
+` : ""}
+<translation>
+${cs.map((c) => `<chapter n="${c.ord + 1}">
+${flat(c).map((t, i) => `[${i + 1}] ${stripFn(t)}`).join("\n")}
+</chapter>`).join("\n\n")}
+</translation>
+
+\u0417\u043D\u0430\u0439\u0434\u0438: \u0440\u0456\u0437\u043D\u0456 \u0444\u043E\u0440\u043C\u0438 \u0442\u043E\u0433\u043E \u0441\u0430\u043C\u043E\u0433\u043E \u0456\u043C\u0435\u043D\u0456 \u0447\u0438 \u0442\u0435\u0440\u043C\u0456\u043D\u0430; \u043F\u0435\u0440\u0435\u0441\u043A\u043E\u043A\u0438 \u0442\u0438/\u0432\u0438; \u0440\u0456\u0434 \u0456 \u0432\u0456\u0434\u043C\u0456\u043D\u044E\u0432\u0430\u043D\u043D\u044F \u0456\u043C\u0435\u043D; \u043F\u043E\u0432\u0442\u043E\u0440\u044E\u0432\u0430\u043D\u0443 \u0444\u043E\u0440\u043C\u0443\u043B\u0443, \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u0443 \u043F\u043E-\u0440\u0456\u0437\u043D\u043E\u043C\u0443; \u0441\u0443\u043F\u0435\u0440\u0435\u0447\u043D\u043E\u0441\u0442\u0456 \u043C\u0456\u0436 \u0440\u043E\u0437\u0434\u0456\u043B\u0430\u043C\u0438; \u0433\u0440\u0430\u043C\u0430\u0442\u0438\u0447\u043D\u0456 \u043F\u043E\u043C\u0438\u043B\u043A\u0438, \u043E\u0434\u0440\u0443\u043A\u0438, \u0440\u0443\u0441\u0438\u0437\u043C\u0438. \u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u0420\u0406\u0412\u041D\u041E \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456:
+<issues>
+[{"ch": \u043D\u043E\u043C\u0435\u0440 \u0440\u043E\u0437\u0434\u0456\u043B\u0443, "p": \u043D\u043E\u043C\u0435\u0440 \u0430\u0431\u0437\u0430\u0446\u0443, "type": "\u0456\u043C'\u044F|\u0442\u0435\u0440\u043C\u0456\u043D|\u0442\u0438/\u0432\u0438|\u0444\u043E\u0440\u043C\u0443\u043B\u0430|\u043B\u043E\u0433\u0456\u043A\u0430|\u043C\u043E\u0432\u0430", "before": "\u0442\u043E\u0447\u043D\u0430 \u0446\u0438\u0442\u0430\u0442\u0430 \u0437 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0443", "after": "\u0432\u0438\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044F", "why": "\u043A\u043E\u0440\u043E\u0442\u043A\u043E"}]
+</issues>
+<facts>
+\u0414\u043E 40 \u0440\u044F\u0434\u043A\u0456\u0432: \u044F\u043A \u0443 \u0446\u0456\u0439 \u0447\u0430\u0441\u0442\u0438\u043D\u0456 \u043D\u0430\u0437\u0432\u0430\u043D\u043E \u043F\u0435\u0440\u0441\u043E\u043D\u0430\u0436\u0456\u0432 \u0456 \u043F\u043E\u043D\u044F\u0442\u0442\u044F, \u0445\u0442\u043E \u0437 \u043A\u0438\u043C \u043D\u0430 \u0442\u0438/\u0432\u0438, \u044F\u043A\u0456 \u0444\u043E\u0440\u043C\u0443\u043B\u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u044E\u044E\u0442\u044C\u0441\u044F (\u0434\u043B\u044F \u0437\u0432\u0456\u0440\u043A\u0438 \u0437 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u043C\u0438 \u0440\u043E\u0437\u0434\u0456\u043B\u0430\u043C\u0438).
+</facts>`,
+    onText: (f) => {
+      patchBook(b.id, { progress: f.slice(-3e3) }).catch(() => {
+      });
+    }
+  });
+  const byOrd = new Map(chs.map((c) => [c.ord + 1, c]));
+  const issues = parseNotes(between(r.text, "issues")).filter((x) => x?.before && x.after != null && byOrd.has(+x.ch) && flat(byOrd.get(+x.ch)).some((t) => t.includes(x.before))).map((x) => ({ ...x, on: true }));
+  const chunks = fin.chunks.map((x, i) => i === k ? { ...x, issues, facts: between(r.text, "facts") || "" } : x);
+  await patchBook(b.id, { final: { ...fin, chunks, status: k === chunks.length - 1 ? "review" : "running" }, progress: null, ...await bookCost(b, r.usage, `\u0437\u0432\u0456\u0440\u043A\u0430: \u0447\u0430\u0441\u0442\u0438\u043D\u0430 ${k + 1}`, Date.now() - t0) });
+}
+function nextBook(b, chs, terms) {
+  const un = chs.findIndex((c) => !c.card);
+  if (un >= 0) return b.batch && !b.batch_off ? { kind: "readbatch", i: 0, label: "\u0427\u0438\u0442\u0430\u044E \u0432\u0441\u0456 \u0440\u043E\u0437\u0434\u0456\u043B\u0438 \u043F\u0430\u043A\u0435\u0442\u043E\u043C (\u0434\u0435\u0448\u0435\u0432\u0448\u0435, \u0430\u043B\u0435 \u0434\u043E\u0432\u0448\u0435)" } : { kind: "read", i: un, label: `\u0427\u0438\u0442\u0430\u044E \u0440\u043E\u0437\u0434\u0456\u043B ${un + 1} \u0437 ${chs.length}` };
+  if (!b.terms_ready) return { kind: "merge", i: 0, label: "\u0417\u0432\u043E\u0434\u0436\u0443 \u043A\u0430\u043D\u0434\u0438\u0434\u0430\u0442\u0456\u0432 \u0443 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0439" };
+  const parts = b.passport_parts || [];
+  for (let k = 0; k < PASS_PARTS.length; k++) if (!parts[k]) return { kind: "pass", i: k, label: `\u041F\u0430\u0441\u043F\u043E\u0440\u0442 \u043A\u043D\u0438\u0433\u0438: ${PASS_PARTS[k].title}` };
+  const left = terms.filter((t) => !(t.variants || []).length).length;
+  if (left) return { kind: "terms", i: left, label: `\u0413\u043B\u043E\u0441\u0430\u0440\u0456\u0439: \u0434\u043E\u0431\u0438\u0440\u0430\u044E \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438, \u043B\u0438\u0448\u0438\u043B\u043E\u0441\u044C ${left} \u0437 ${terms.length}` };
+  if (!b.approved) return null;
+  if (b.sync_pending) return { kind: "sync", i: 0, label: "\u0423\u0437\u0433\u043E\u0434\u0436\u0443\u044E \u043F\u0430\u0441\u043F\u043E\u0440\u0442 \u0456\u0437 \u0442\u0432\u043E\u0457\u043C \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0454\u043C" };
+  if (b.final?.status === "running") {
+    const k = b.final.chunks.findIndex((c) => !c.issues);
+    if (k >= 0) return { kind: "final", i: k, label: `\u0424\u0456\u043D\u0430\u043B\u044C\u043D\u0430 \u0437\u0432\u0456\u0440\u043A\u0430: \u0447\u0430\u0441\u0442\u0438\u043D\u0430 ${k + 1} \u0437 ${b.final.chunks.length}` };
+  }
+  return null;
+}
+async function bookWorker(id, kick, startChapter) {
+  const { data: b } = await db.from("lt_books").select("*").eq("id", id).single();
+  if (!b || b.status !== "running") {
+    await patchBook(id, { busy_until: null });
+    return;
+  }
+  const chs = await chaptersOf(id, "id,ord,title,words,source,brief,card,cands,segments,stage");
+  const terms = await termsOf(id);
+  const s = nextBook(b, chs, terms);
+  if (!s) {
+    const st = !b.approved ? "review" : "active";
+    await patchBook(id, { status: st, step: null, progress: null, busy_until: null, cur: {} });
+    if (st === "active" && !b.final && chs[0]?.stage === "locked") await openNext(b, startChapter);
+    return;
+  }
+  const key = `${s.kind}:${s.i}`, attempts = b.cur?.key === key && s.kind !== "readbatch" ? (b.cur.attempts || 0) + 1 : 1;
+  if (attempts > 4) {
+    await patchBook(id, { status: "error", error: `\u041A\u0440\u043E\u043A \xAB${s.label}\xBB \u043E\u0431\u0440\u0438\u0432\u0430\u0432\u0441\u044F 4 \u0440\u0430\u0437\u0438 \u043F\u043E\u0441\u043F\u0456\u043B\u044C. \u0421\u043F\u0440\u043E\u0431\u0443\u0439 \u043D\u0438\u0436\u0447\u0438\u0439 effort \u0430\u0431\u043E \u0456\u043D\u0448\u0443 \u043C\u043E\u0434\u0435\u043B\u044C \u0456 \u043D\u0430\u0442\u0438\u0441\u043D\u0438 \xAB\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438\xBB.`, busy_until: null });
+    return;
+  }
+  await patchBook(id, { step: s.label, cur: { key, attempts }, error: null });
+  let on = true, pend = Promise.resolve();
+  const hb = setInterval(() => {
+    if (on) pend = db.from("lt_books").update({ busy_until: new Date(Date.now() + 6e4).toISOString() }).eq("id", id).then(() => {
+    });
+  }, 15e3);
+  const stop = async () => {
+    on = false;
+    clearInterval(hb);
+    await pend;
+  };
+  const wait = async (step) => {
+    await stop();
+    await patchBook(id, { step, busy_until: new Date(Date.now() + 5e4).toISOString() });
+  };
+  try {
+    if (s.kind === "read") {
+      const t0 = Date.now(), ch = chs[s.i];
+      const r = await callClaude({ ...readOpts(b, ch, chs.slice(0, s.i).map((c) => `${c.ord + 1}. ${c.title}: ${c.brief}`).join("\n")), onText: (f) => {
+        patchBook(id, { progress: f.slice(-3e3) }).catch(() => {
+        });
+      } });
+      await finishRead(b, ch, r.text, r.usage, Date.now() - t0);
+    } else if (s.kind === "readbatch") {
+      const todo = chs.filter((c) => !c.card);
+      if (!b.batch_job) {
+        const bid = await submitBatch(todo.map((c) => ({ id: `c${c.ord}`, opts: readOpts(b, c, "") })));
+        await patchBook(id, { batch_job: { id: bid, at: now() } });
+        return await wait("\u041F\u0430\u043A\u0435\u0442 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u043E: \u0447\u0438\u0442\u0430\u044E \u0432\u0441\u0456 \u0440\u043E\u0437\u0434\u0456\u043B\u0438. \u0417\u0430\u0437\u0432\u0438\u0447\u0430\u0439 \u0434\u043E \u0433\u043E\u0434\u0438\u043D\u0438, \u0432\u043A\u043B\u0430\u0434\u043A\u0443 \u043C\u043E\u0436\u043D\u0430 \u0437\u0430\u043A\u0440\u0438\u0442\u0438");
+      }
+      const r = await pollBatch(b.batch_job.id);
+      if (!r.done) return await wait(`\u041F\u0430\u043A\u0435\u0442 \u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0432 \u0440\u043E\u0431\u043E\u0442\u0456: \u0433\u043E\u0442\u043E\u0432\u043E ${r.counts.succeeded || 0} \u0437 ${todo.length}`);
+      let good = 0, err = "";
+      for (const c of todo) {
+        const x = r.res[`c${c.ord}`];
+        if (x?.ok) {
+          try {
+            await finishRead(b, c, x.text, x.usage, 0, true);
+            good++;
+          } catch (e) {
+            err = String(e);
+          }
+        } else err = x?.error || "\u043D\u0435\u043C\u0430\u0454 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u0443";
+      }
+      await patchBook(id, { batch_job: null, ...good < todo.length ? { batch_off: true } : {} });
+      if (!good && err) console.error("read batch:", err);
+    } else if (s.kind === "merge") {
+      const rows = mergeCandidates(chs).map((t, i) => ({ book_id: id, ord: i, src: t.src, type: t.type, count: t.count, chapters: t.chapters, quote: t.quote, why: t.why, origin: "ai" }));
+      await db.from("lt_terms").delete().eq("book_id", id).eq("origin", "ai");
+      if (rows.length) {
+        const { error } = await db.from("lt_terms").insert(rows);
+        if (error) throw new Error("DB: " + error.message);
+      }
+      await patchBook(id, { terms_ready: true });
+    } else if (s.kind === "pass") await stepPass(b, chs, s.i);
+    else if (s.kind === "terms") await stepTerms(b, chs, terms);
+    else if (s.kind === "sync") await stepSync(b, terms);
+    else if (s.kind === "final") await stepFinal(b, chs, terms, s.i);
+    await stop();
+    await patchBook(id, { busy_until: null, cur: {} });
+  } catch (e) {
+    await stop();
+    console.error(e);
+    if (e instanceof CreditError) {
+      await creditStop(e);
+      await patchBook(id, { status: "no_credit", error: creditMessage(e), progress: null, busy_until: null, cur: {} });
+      return;
+    }
+    const msg = String(e?.message || e), fatal = /Anthropic 4(00|01|03|04)|відмовилася/.test(msg);
+    await patchBook(id, { busy_until: null, ...fatal || attempts >= 3 ? { status: "error", error: msg } : { error: msg } });
+    if (fatal || attempts >= 3) return;
+  }
+  const { data: a } = await db.from("lt_books").select("status").eq("id", id).single();
+  if (a?.status === "running") await kick(id, "book");
+}
+async function creditStop(e) {
+  const { data } = await db.from("lt_config").select("value").eq("key", "balance").maybeSingle();
+  if (data && !e.limit) await db.from("lt_config").upsert({ key: "balance", value: JSON.stringify({ usd: 0, at: now() }) }, { onConflict: "key" });
+}
+async function budgetProblem(b, w) {
+  const est = chapterEstimate(w, b.model, b.batch);
+  if (b.budget_usd) {
+    const { data } = await db.from("lt_projects").select("cost_usd").eq("book_id", b.id);
+    const spent = Number(b.cost_usd || 0) + (data || []).reduce((a, x) => a + Number(x.cost_usd || 0), 0);
+    if (spent + est > Number(b.budget_usd)) return `\u041B\u0456\u043C\u0456\u0442 \u043A\u043D\u0438\u0433\u0438 $${Number(b.budget_usd).toFixed(2)}: \u0432\u0438\u0442\u0440\u0430\u0447\u0435\u043D\u043E $${spent.toFixed(2)}, \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0440\u043E\u0437\u0434\u0456\u043B \u043A\u043E\u0448\u0442\u0443\u0432\u0430\u0442\u0438\u043C\u0435 \u2248$${est.toFixed(2)}. \u041F\u0456\u0434\u043D\u0456\u043C\u0438 \u043B\u0456\u043C\u0456\u0442 \u0443 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445 \u043A\u043D\u0438\u0433\u0438 \u0456 \u043D\u0430\u0442\u0438\u0441\u043D\u0438 \xAB\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438\xBB.`;
+  }
+  const c = await creditInfo();
+  if (c.left != null && c.left < est) return `\u0411\u0440\u0430\u043A\u0443\u0454 \u043A\u043E\u0448\u0442\u0456\u0432: \u0437\u0430 \u0440\u043E\u0437\u0440\u0430\u0445\u0443\u043D\u043A\u043E\u043C \u043D\u0430 \u0440\u0430\u0445\u0443\u043D\u043A\u0443 \u2248$${Math.max(0, c.left).toFixed(2)}, \u0430 \u0440\u043E\u0437\u0434\u0456\u043B \u043A\u043E\u0448\u0442\u0443\u0432\u0430\u0442\u0438\u043C\u0435 \u2248$${est.toFixed(2)}. \u041F\u043E\u043F\u043E\u0432\u043D\u0438 \u0431\u0430\u043B\u0430\u043D\u0441 Anthropic \u0456 \u043D\u0430\u0442\u0438\u0441\u043D\u0438 \xAB\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438\xBB.`;
+  return null;
+}
+async function openNext(b, startChapter, force = false) {
+  const chs = await chaptersOf(b.id, "id,ord,words,stage,status");
+  if (chs.some((c2) => ["translating", "proof", "learning", "lessons"].includes(c2.stage))) return { ok: true };
+  const c = chs.find((x) => x.stage === "locked");
+  if (!c) return { ok: true, finished: true };
+  if (!force) {
+    const pr = await budgetProblem(b, c.words);
+    if (pr) {
+      await patchBook(b.id, { status: "no_credit", error: pr, step: null });
+      return { ok: true, blocked: pr };
+    }
+  }
+  await patchBook(b.id, { status: "active", error: null });
+  await db.from("lt_projects").update({ stage: "translating", status: "running", error: null, updated_at: now() }).eq("id", c.id);
+  await startChapter(c.id);
+  return { ok: true, started: c.id };
+}
+var STAGES_DONE = ["proof", "learning", "lessons", "approved"];
+async function affected(bookId, t) {
+  const chs = await chaptersOf(bookId, "id,ord,title,stage,source,status");
+  return chs.filter((c) => STAGES_DONE.includes(c.stage) && termRe(t.src, t.type).test(c.source)).map((c) => ({ id: c.id, ord: c.ord, title: c.title }));
+}
+async function bookAction(b, h) {
+  const getBook = async () => {
+    const { data } = await db.from("lt_books").select("*").eq("id", b.id).single();
+    return data;
+  };
+  switch (b.action) {
+    case "book_create": {
+      const model = PRICES[b.model] ? b.model : "claude-opus-5-5";
+      const effort = ["low", "medium", "high", "xhigh", "max"].includes(b.effort) ? b.effort : "high";
+      const chs = (Array.isArray(b.chapters) ? b.chapters : []).map((c) => {
+        const heads = (c.heads || []).map((x) => String(x).replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 4);
+        return { title: String(c.title || heads.join(". ") || "\u0411\u0435\u0437 \u043D\u0430\u0437\u0432\u0438").slice(0, 160), heads, body: cleanSource(String(c.text || "")) };
+      }).filter((c) => c.body);
+      if (!chs.length) return json({ error: "\u041D\u0435\u043C\u0430\u0454 \u0440\u043E\u0437\u0434\u0456\u043B\u0456\u0432" }, 400);
+      if (chs.length > 200) return json({ error: "\u0417\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u0440\u043E\u0437\u0434\u0456\u043B\u0456\u0432 (\u043C\u0430\u043A\u0441\u0438\u043C\u0443\u043C 200). \u041E\u0431'\u0454\u0434\u043D\u0430\u0439 \u0434\u0440\u0456\u0431\u043D\u0456." }, 400);
+      const total = chs.reduce((a, c) => a + words(c.body), 0);
+      if (total > 4e5) return json({ error: `\u041A\u043D\u0438\u0433\u0430 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0430: ${total} \u0441\u043B\u0456\u0432, \u043C\u0430\u043A\u0441\u0438\u043C\u0443\u043C 400 000.` }, 400);
+      const { data, error } = await db.from("lt_books").insert({
+        title: String(b.title || "").trim() || "\u041A\u043D\u0438\u0433\u0430",
+        author: b.author || null,
+        notes_for_ai: b.notes_for_ai || null,
+        model,
+        effort,
+        footnotes: b.footnotes !== false,
+        web_research: b.web_research !== false,
+        batch: !!b.batch,
+        auto_next: b.auto_next !== false,
+        budget_usd: +b.budget_usd > 0 ? +b.budget_usd : null,
+        words: total,
+        status: "running"
+      }).select("id").single();
+      if (error) throw error;
+      const rows = chs.map((c, i) => {
+        const src = [...c.heads, c.body].join("\n\n");
+        return { book_id: data.id, ord: i, title: c.title, author: b.author || null, source: src, heads: c.heads.length, words: words(src), segments: segment(src), stage: "locked", status: "new", polish: true, pause_after_analysis: false, model, effort, footnotes: b.footnotes !== false };
+      });
+      for (let i = 0; i < rows.length; i += 20) {
+        const { error: e } = await db.from("lt_projects").insert(rows.slice(i, i + 20));
+        if (e) {
+          await db.from("lt_books").delete().eq("id", data.id);
+          throw e;
+        }
+      }
+      await h.startBook(data.id);
+      return json({ id: data.id });
+    }
+    case "book_list": {
+      const { data, error } = await db.from("lt_books").select("id,title,author,status,step,error,cost_usd,words,updated_at").order("updated_at", { ascending: false }).limit(50);
+      if (error) throw error;
+      const { data: ch } = await db.from("lt_projects").select("book_id,stage,status,cost_usd").not("book_id", "is", null);
+      return json(data.map((x) => {
+        const c = (ch || []).filter((y) => y.book_id === x.id);
+        return { ...x, nch: c.length, ndone: c.filter((y) => y.stage === "approved").length, running: x.status === "running" || c.some((y) => y.status === "running"), nocredit: x.status === "no_credit" || c.some((y) => y.status === "no_credit"), cost_usd: Number(x.cost_usd || 0) + c.reduce((a, y) => a + Number(y.cost_usd || 0), 0) };
+      }));
+    }
+    case "book_get": {
+      const bk = await getBook();
+      if (!bk) return json({ error: "\u041A\u043D\u0438\u0433\u0443 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E" }, 404);
+      const [chs, terms, rules, credit] = await Promise.all([chaptersOf(b.id), termsOf(b.id), rulesOf(b.id), creditInfo()]);
+      return json({
+        ...bk,
+        terms,
+        rules,
+        credit,
+        chapters: chs.map((c) => {
+          const { segments, ...r } = c;
+          const n = segments.length;
+          return { ...r, nseg: n, ndraft: segments.filter((s) => s.draft).length, nfinal: segments.filter((s) => s.final || s.user).length, npol: segments.filter((s) => s.pol).length, est: +chapterEstimate(c.words, bk.model, bk.batch).toFixed(2) };
+        })
+      });
+    }
+    case "book_update": {
+      const f = {};
+      for (const k of ["title", "author", "notes_for_ai", "passport", "effort", "footnotes", "batch", "auto_next", "budget_usd", "fee_uah"]) if (k in (b.patch || {})) f[k] = b.patch[k];
+      if (b.patch?.model && PRICES[b.patch.model]) f.model = b.patch.model;
+      await patchBook(b.id, f);
+      return json({ ok: true });
+    }
+    case "book_run": {
+      const bk = await getBook();
+      if (!bk) return json({ error: "\u041A\u043D\u0438\u0433\u0443 \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E" }, 404);
+      if (bk.status === "active" || bk.status === "no_credit" && bk.approved && !bk.sync_pending && bk.final?.status !== "running") return json(await openNext(bk, h.startChapter, !!b.force));
+      await patchBook(b.id, { status: "running", error: null, cur: {} });
+      return json({ started: await h.startBook(b.id) });
+    }
+    case "book_stop":
+      await patchBook(b.id, { status: "paused" });
+      return json({ ok: true });
+    case "book_delete": {
+      await db.from("lt_projects").delete().eq("book_id", b.id);
+      await db.from("lt_books").delete().eq("id", b.id);
+      return json({ ok: true });
+    }
+    case "term_save": {
+      const f = {};
+      for (const k of ["chosen", "multi", "comment", "gram", "status", "type"]) if (k in (b.patch || {})) f[k] = b.patch[k];
+      if (f.chosen) f.chosen = f.chosen.filter((x) => x?.uk?.trim()).map((x) => ({ uk: typo(x.uk), when: String(x.when || "").trim() }));
+      const { data: old } = await db.from("lt_terms").select("*").eq("id", b.term).single();
+      if (!old) return json({ error: "\u0422\u0435\u0440\u043C\u0456\u043D \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E" }, 404);
+      const nx = { ...old, ...f };
+      if ("chosen" in f || "multi" in f) f.status = nx.chosen?.length ? "ok" : "open";
+      await db.from("lt_terms").update(f).eq("id", b.term);
+      const bk = await getBook();
+      let aff = [];
+      const o = chosenUk(old), n = chosenUk(nx);
+      if (bk?.approved && o.length && n.length && o.join("|") !== n.join("|")) aff = await affected(b.id, old);
+      return json({ ok: true, affected: aff, from: o[0] || null, to: n[0] || null });
+    }
+    case "term_bulk": {
+      const terms = await termsOf(b.id);
+      let n = 0;
+      for (const t of terms) if (t.status !== "ok" && t.variants?.length && (b.all || t.sure)) {
+        const v = t.multi ? t.variants : [t.variants[t.rec || 0]];
+        await db.from("lt_terms").update({ chosen: v.map((x) => ({ uk: x.uk, when: x.when || "" })), status: "ok" }).eq("id", t.id);
+        n++;
+      }
+      return json({ ok: true, n });
+    }
+    case "term_add": {
+      const src = normTerm(String(b.src || ""));
+      const uk = typo(String(b.uk || ""));
+      if (!src || !uk) return json({ error: "\u0412\u043F\u0438\u0448\u0438 \u0456 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B, \u0456 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434" }, 400);
+      const chs = await chaptersOf(b.id, "id,ord,source");
+      const re = termRe(src, "term");
+      const chapters = [];
+      let count = 0;
+      for (const c of chs) {
+        const m = (c.source.match(re) || []).length;
+        if (m) {
+          chapters.push(c.ord + 1);
+          count += m;
+        }
+      }
+      if (!count) return json({ error: `\xAB${src}\xBB \u0443 \u043A\u043D\u0438\u0437\u0456 \u043D\u0435 \u0442\u0440\u0430\u043F\u043B\u044F\u0454\u0442\u044C\u0441\u044F. \u041F\u0435\u0440\u0435\u0432\u0456\u0440 \u043D\u0430\u043F\u0438\u0441\u0430\u043D\u043D\u044F.` }, 400);
+      const { data: ex } = await db.from("lt_terms").select("id").eq("book_id", b.id).ilike("src", src.replace(/[%_]/g, "\\$&")).maybeSingle();
+      if (ex) return json({ error: "\u0422\u0430\u043A\u0438\u0439 \u0442\u0435\u0440\u043C\u0456\u043D \u0443\u0436\u0435 \u0454 \u0432 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0457" }, 400);
+      await db.from("lt_terms").insert({ book_id: b.id, ord: 900, src, type: b.type || "term", count, chapters, quote: contexts(chs, re, 1)[0] || "", variants: [{ uk, note: "\u0442\u0432\u0456\u0439 \u0432\u0430\u0440\u0456\u0430\u043D\u0442", when: "" }], chosen: [{ uk, when: "" }], comment: b.comment || null, status: "ok", origin: "user" });
+      return json({ ok: true });
+    }
+    case "term_delete":
+      await db.from("lt_terms").delete().eq("id", b.term);
+      return json({ ok: true });
+    case "glossary_approve": {
+      const bk = await getBook();
+      const terms = await termsOf(b.id);
+      const open = terms.filter((t) => t.status !== "ok" || !chosenUk(t).length);
+      if (open.length) return json({ error: `\u0429\u0435 \u043D\u0435 \u0432\u0438\u0440\u0456\u0448\u0435\u043D\u043E: ${open.length}. \u041F\u0435\u0440\u0448\u0435: \xAB${open[0].src}\xBB.` }, 409);
+      const amb = terms.find((t) => (t.chosen || []).length > 1 && t.chosen.some((c) => !c.when));
+      if (amb) return json({ error: `\xAB${amb.src}\xBB: \u043E\u0431\u0440\u0430\u043D\u043E \u043A\u0456\u043B\u044C\u043A\u0430 \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0456\u0432, \u0430\u043B\u0435 \u043D\u0435 \u0432\u043A\u0430\u0437\u0430\u043D\u043E, \u043A\u043E\u043B\u0438 \u044F\u043A\u0438\u0439 \u0434\u043E\u0440\u0435\u0447\u043D\u0438\u0439.` }, 409);
+      if (!bk?.passport) return json({ error: "\u041F\u0430\u0441\u043F\u043E\u0440\u0442 \u0449\u0435 \u043D\u0435 \u0433\u043E\u0442\u043E\u0432\u0438\u0439" }, 409);
+      await patchBook(b.id, { approved: true, sync_pending: true, status: "running", error: null, cur: {} });
+      return json({ started: await h.startBook(b.id) });
+    }
+    case "chapter_approve": {
+      const { data: p } = await db.from("lt_projects").select("*").eq("id", b.chapter).single();
+      if (!p) return json({ error: "\u0420\u043E\u0437\u0434\u0456\u043B \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E" }, 404);
+      if (p.stage !== "proof" || p.status !== "done") return json({ error: "\u0420\u043E\u0437\u0434\u0456\u043B \u0449\u0435 \u043D\u0435 \u0433\u043E\u0442\u043E\u0432\u0438\u0439 \u0434\u043E \u0437\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F" }, 409);
+      if (!chapterDiff(p).length) {
+        await db.from("lt_projects").update({ lessons: [], updated_at: now() }).eq("id", p.id);
+        return json(await closeChapter(p, h));
+      }
+      await db.from("lt_projects").update({ stage: "learning", status: "running", error: null, cur: {}, updated_at: now() }).eq("id", p.id);
+      await h.startChapter(p.id);
+      return json({ ok: true, learning: true });
+    }
+    case "chapter_reopen": {
+      await db.from("lt_projects").update({ stage: "proof", updated_at: now() }).eq("id", b.chapter).eq("stage", "approved");
+      return json({ ok: true });
+    }
+    case "lessons_save": {
+      const { data: p } = await db.from("lt_projects").select("*").eq("id", b.chapter).single();
+      if (!p || p.stage !== "lessons") return json({ error: "\u041D\u0435\u043C\u0430\u0454 \u0449\u043E \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0443\u0432\u0430\u0442\u0438" }, 409);
+      const items = (b.items || []).filter((x) => x.on);
+      const terms = await termsOf(p.book_id);
+      const retro = [];
+      for (const x of items) {
+        if (x.kind === "term" && x.src && x.uk) {
+          const uk = typo(x.uk), t = terms.find((y) => y.src.toLowerCase() === normTerm(x.src).toLowerCase());
+          if (t) {
+            const from = chosenUk(t)[0];
+            await db.from("lt_terms").update({ chosen: [{ uk, when: "" }], multi: false, status: "ok" }).eq("id", t.id);
+            if (from && from !== uk) {
+              const a = (await affected(p.book_id, t)).filter((c) => c.id !== p.id);
+              if (a.length) retro.push({ src: t.src, from, to: uk, chapters: a });
+            }
+          } else {
+            const chs = await chaptersOf(p.book_id, "id,ord,source");
+            const re = termRe(normTerm(x.src));
+            const chapters = [];
+            let count = 0;
+            for (const c of chs) {
+              const m = (c.source.match(re) || []).length;
+              if (m) {
+                chapters.push(c.ord + 1);
+                count += m;
+              }
+            }
+            await db.from("lt_terms").insert({ book_id: p.book_id, ord: 900, src: normTerm(x.src), type: "term", count, chapters, quote: "", variants: [{ uk, note: "\u0437 \u0442\u0432\u043E\u0457\u0445 \u043F\u0440\u0430\u0432\u043E\u043A", when: "" }], chosen: [{ uk, when: "" }], comment: x.why || null, status: "ok", origin: "edit" });
+          }
+        } else if (x.kind === "rule" && x.text) await db.from("lt_rules").insert({ book_id: p.book_id, chapter: p.ord + 1, text: x.text, before: x.before || null, after: x.after || null, active: true });
+      }
+      await db.from("lt_projects").update({ lessons: b.items || [] }).eq("id", p.id);
+      return json({ ...await closeChapter(p, h), retro });
+    }
+    case "glossary_audit": {
+      const chs = await chaptersOf(b.id, "id,ord,title,stage,status,segments"), terms = (await termsOf(b.id)).filter((t) => chosenUk(t).length);
+      const out = [];
+      for (const c of chs) if (["proof", "approved"].includes(c.stage)) {
+        const src = c.segments.flatMap((s) => s.src).join("\n"), uk = flat(c).join("\n");
+        for (const t of terms) if (termRe(t.src, t.type).test(src) && !chosenUk(t).some((x) => hasUk(uk, x))) out.push({ id: c.id, ord: c.ord, title: c.title, src: t.src, uk: chosenUk(t)[0] });
+      }
+      return json(out);
+    }
+    case "rule_save": {
+      if (b.rule) {
+        const f = {};
+        for (const k of ["text", "before", "after", "active"]) if (k in (b.patch || {})) f[k] = b.patch[k];
+        await db.from("lt_rules").update(f).eq("id", b.rule);
+      } else if (String(b.text || "").trim()) await db.from("lt_rules").insert({ book_id: b.id, chapter: null, text: String(b.text).trim(), active: true });
+      return json({ ok: true });
+    }
+    case "rule_delete":
+      await db.from("lt_rules").delete().eq("id", b.rule);
+      return json({ ok: true });
+    case "final_start": {
+      const chs = await chaptersOf(b.id, "id,ord,words,stage");
+      if (chs.some((c) => c.stage !== "approved")) return json({ error: "\u0424\u0456\u043D\u0430\u043B\u044C\u043D\u0430 \u0437\u0432\u0456\u0440\u043A\u0430 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430, \u043A\u043E\u043B\u0438 \u0437\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E \u0432\u0441\u0456 \u0440\u043E\u0437\u0434\u0456\u043B\u0438" }, 409);
+      await patchBook(b.id, { final: { status: "running", at: now(), chunks: finalChunks(chs).map((ids) => ({ ids, issues: null, facts: "" })) }, status: "running", error: null, cur: {} });
+      return json({ started: await h.startBook(b.id) });
+    }
+    case "final_apply": {
+      const bk = await getBook();
+      const chs = await chaptersOf(b.id, "*");
+      let n = 0;
+      const miss = [];
+      for (const c of chs) {
+        const its = (b.items || []).filter((x) => x.on && +x.ch === c.ord + 1);
+        if (!its.length) continue;
+        await saveVersion(c, "\u0434\u043E \u0444\u0456\u043D\u0430\u043B\u044C\u043D\u043E\u0457 \u0437\u0432\u0456\u0440\u043A\u0438");
+        const segs = c.segments.map((s) => ({ ...s }));
+        for (const x of its) {
+          let hit = false;
+          for (const s of segs) {
+            const t = [...curText(s)];
+            const k = t.findIndex((q) => q.includes(x.before));
+            if (k >= 0) {
+              t[k] = t[k].replace(x.before, () => x.after);
+              s.user = t;
+              hit = true;
+              n++;
+              break;
+            }
+          }
+          if (!hit) miss.push(x);
+        }
+        await db.from("lt_projects").update({ segments: segs, updated_at: now() }).eq("id", c.id);
+      }
+      await patchBook(b.id, { final: { ...bk.final, status: "done", applied: n } });
+      return json({ ok: true, n, missed: miss.length });
+    }
+    case "book_export": {
+      const chs = await chaptersOf(b.id, "id,ord,title,heads,stage,segments");
+      return json(chs.map((c) => ({ ord: c.ord, title: c.title, heads: c.heads, stage: c.stage, segments: c.segments.map((s) => ({ src: s.src, final: curText(s).length ? curText(s) : null, fn: s.fn || [] })) })));
+    }
+  }
+  return null;
+}
+async function closeChapter(p, h) {
+  await saveVersion(p, "\u0437\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E \u0442\u043E\u0431\u043E\u044E");
+  await db.from("lt_projects").update({ stage: "approved", status: "done", updated_at: now() }).eq("id", p.id);
+  const { data: bk } = await db.from("lt_books").select("*").eq("id", p.book_id).single();
+  return bk?.auto_next ? await openNext(bk, h.startChapter) : { ok: true };
+}
+
+// supabase/functions/lit-translate/index.ts
 async function stepAnalyze(p, k) {
   const part = ANALYSIS_PARTS[k];
   const prev = (p.analysis_parts || []).slice(0, k).join("\n\n");
@@ -349,6 +1393,7 @@ ${task}
   await patch(p.id, fields);
 }
 function translationSystem(p) {
+  if (p._ctx) return chapterSystem(p);
   return [
     { type: "text", text: TRANSLATOR_CORE },
     {
@@ -379,7 +1424,6 @@ var FOOTNOTE_RULES = `\u041F\u0420\u0418\u041C\u0406\u0422\u041A\u0418 \u041F\u0
 \u2022 \u041F\u043E\u0437\u043D\u0430\u0447\u0430\u0439 \u043C\u0456\u0441\u0446\u0435 \u043C\u0430\u0440\u043A\u0435\u0440\u043E\u043C [^k] \u043E\u0434\u0440\u0430\u0437\u0443 \u043F\u0456\u0441\u043B\u044F \u0441\u043B\u043E\u0432\u0430, \u0434\u043E \u0440\u043E\u0437\u0434\u0456\u043B\u043E\u0432\u043E\u0433\u043E \u0437\u043D\u0430\u043A\u0430 (\u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434: \xAB\u0431\u0430\u043A\u0430\u043B\u0456\u0439\u043D\u0438\u043A\u0430[^1],\xBB). k \u2014 \u043D\u043E\u043C\u0435\u0440 \u0443 \u043C\u0435\u0436\u0430\u0445 \u0446\u044C\u043E\u0433\u043E \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430, \u0432\u0456\u0434 1.
 \u2022 \u0422\u0435\u043A\u0441\u0442 \u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0438: 1\u20133 \u0440\u0435\u0447\u0435\u043D\u043D\u044F, \u0435\u043D\u0446\u0438\u043A\u043B\u043E\u043F\u0435\u0434\u0438\u0447\u043D\u043E \u0442\u043E\u0447\u043D\u0438\u0439, \u0443 \u0441\u0442\u0438\u043B\u0456 \u043F\u0440\u0438\u043C\u0456\u0442\u043E\u043A \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430 \u0432 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0438\u0445 \u0432\u0438\u0434\u0430\u043D\u043D\u044F\u0445, \u0431\u0435\u0437 \u0441\u043B\u0456\u0432 \xAB\u041F\u0440\u0438\u043C. \u043F\u0435\u0440.\xBB (\u0457\u0445 \u0434\u043E\u0434\u0430\u0441\u0442\u044C \u0432\u0435\u0440\u0441\u0442\u043A\u0430). \u041B\u0438\u0448\u0435 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0456 \u0444\u0430\u043A\u0442\u0438; \u044F\u043A\u0449\u043E \u043D\u0435 \u0432\u043F\u0435\u0432\u043D\u0435\u043D\u0438\u0439 \u0443 \u0444\u0430\u043A\u0442\u0456 \u2014 \u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0443 \u043D\u0435 \u043F\u0438\u0448\u0438.
 \u2022 \u041E\u0440\u0456\u0454\u043D\u0442\u0438\u0440: 0\u20133 \u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0438 \u043D\u0430 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442; \u0447\u0430\u0441\u0442\u043E \u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u0430 \u043A\u0456\u043B\u044C\u043A\u0456\u0441\u0442\u044C \u2014 \u043D\u0443\u043B\u044C.`;
-var stripFn = (t) => t.replace(/\[\^\d+\]/g, "");
 function fixFootnotes(paras, raw) {
   const notes = /* @__PURE__ */ new Map();
   for (const f of raw || []) {
@@ -418,6 +1462,13 @@ ${list.slice(-60).join("\n")}
 function parseFootnotes(s) {
   return parseNotes(s);
 }
+function polishCode(p, segs, i, paras) {
+  let out = paras.map(typo);
+  const pSrc = i > 0 ? segs[i - 1].src.slice(-1) : [], pUk = i > 0 ? curText(segs[i - 1]).slice(-1) : [];
+  if (pSrc.length && pUk.length) out = fixRunningQuotes([...pSrc, ...segs[i].src], [...pUk, ...out]).slice(1);
+  else out = fixRunningQuotes(segs[i].src, out);
+  return out;
+}
 async function stepTranslate(p, i) {
   const seg = p.segments[i];
   const n = seg.src.length;
@@ -433,7 +1484,7 @@ async function stepTranslate(p, i) {
 ${numbered(seg.src)}
 </fragment>
 
-\u0421\u043F\u0435\u0440\u0448\u0443 \u043F\u043E\u0434\u0443\u043C\u043A\u0438 \u0432\u0438\u0437\u043D\u0430\u0447 \u043D\u0430\u0441\u0442\u0440\u0456\u0439 \u0435\u043F\u0456\u0437\u043E\u0434\u0443, \u043A\u043B\u044E\u0447\u043E\u0432\u0456 \u043E\u0431\u0440\u0430\u0437\u0438 \u0439 \u0440\u0438\u0437\u0438\u043A\u043E\u0432\u0430\u043D\u0456 \u043C\u0456\u0441\u0446\u044F. \u041F\u043E\u0442\u0456\u043C \u0434\u0430\u0439 \u041B\u0418\u0428\u0415 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456:
+\u0421\u043F\u0435\u0440\u0448\u0443 \u043F\u043E\u0434\u0443\u043C\u043A\u0438 \u0432\u0438\u0437\u043D\u0430\u0447, \u0445\u0442\u043E \u0434\u0456\u0454 \u0432 \u0441\u0446\u0435\u043D\u0456 \u0439 \u0434\u0435 \u043F\u0435\u0440\u0435\u0431\u0443\u0432\u0430\u0454, \u043D\u0430\u0441\u0442\u0440\u0456\u0439 \u0435\u043F\u0456\u0437\u043E\u0434\u0443, \u0440\u0435\u0433\u0456\u0441\u0442\u0440 \u043C\u043E\u0432\u0438, \u043A\u043B\u044E\u0447\u043E\u0432\u0456 \u043E\u0431\u0440\u0430\u0437\u0438 \u0439 \u0440\u0438\u0437\u0438\u043A\u043E\u0432\u0430\u043D\u0456 \u043C\u0456\u0441\u0446\u044F. \u041F\u043E\u0442\u0456\u043C \u0434\u0430\u0439 \u041B\u0418\u0428\u0415 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456:
 <draft>
 [[1]] \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u043F\u0435\u0440\u0448\u043E\u0433\u043E \u0430\u0431\u0437\u0430\u0446\u0443
 [[2]] \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u0434\u0440\u0443\u0433\u043E\u0433\u043E \u0430\u0431\u0437\u0430\u0446\u0443
@@ -449,18 +1500,17 @@ ${numbered(seg.src)}
   const paras = parseParas(block, n);
   if (!paras) throw new Error("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0440\u043E\u0437\u0456\u0431\u0440\u0430\u0442\u0438 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430 " + (i + 1));
   const segs = [...p.segments];
-  segs[i] = { ...seg, draft: paras, final: null, notes: [] };
+  segs[i] = { ...seg, draft: paras, final: null, notes: [], pol: false };
+  segs[i].draft = polishCode(p, segs, i, paras);
   p.segments = segs;
   await patch(p.id, { segments: segs, progress: null, ...await addCost(p, p.model, r.usage, `translate:${i + 1}`, Date.now() - t0) });
 }
-async function stepReview(p, i) {
-  const seg = p.segments[i];
-  const n = seg.src.length;
-  const t0 = Date.now();
-  const r = await callClaude({
+function reviewOpts(p, i) {
+  const seg = p.segments[i], checks = qa(seg.src, seg.draft, p._ctx?.terms || []);
+  return {
     model: p.model,
     effort: effortFor(p, p.effort),
-    maxTokens: 32e3,
+    maxTokens: 2e4,
     system: translationSystem(p),
     user: `${prevContext(p, i)}\u0422\u0435\u043F\u0435\u0440 \u0442\u0438 \u2014 \u0433\u043E\u043B\u043E\u0432\u043D\u0438\u0439 \u043B\u0456\u0442\u0435\u0440\u0430\u0442\u0443\u0440\u043D\u0438\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u0432\u0438\u0434\u0430\u0432\u043D\u0438\u0446\u0442\u0432\u0430 \u0456 \u0432\u043E\u0434\u043D\u043E\u0447\u0430\u0441 \u043F\u0440\u0438\u0441\u043A\u0456\u043F\u043B\u0438\u0432\u0438\u0439 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u044F\u043B\u044C\u043D\u0438\u043A \u0442\u043E\u0447\u043D\u043E\u0441\u0442\u0456. \u041F\u0435\u0440\u0435\u0434 \u0442\u043E\u0431\u043E\u044E \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 ${i + 1} \u0437 ${p.segments.length}: \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B \u0456 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0430 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0443.
 
@@ -471,49 +1521,183 @@ ${numbered(seg.src)}
 <draft>
 ${numbered(seg.draft)}
 </draft>
-
-\u041F\u0435\u0440\u0435\u0432\u0456\u0440 \u0456 \u0432\u0438\u043F\u0440\u0430\u0432 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443, \u0437\u0432\u0456\u0440\u044F\u044E\u0447\u0438\u0441\u044C \u0456\u0437 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u043E\u043C \u0456 \u0432\u0441\u0456\u043C \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u043E\u043C:
-1. \u0422\u043E\u0447\u043D\u0456\u0441\u0442\u044C: \u043F\u0440\u043E\u043F\u0443\u0441\u043A\u0438, \u0434\u043E\u0434\u0430\u0432\u0430\u043D\u043D\u044F, \u0437\u043C\u0456\u0449\u0435\u043D\u043D\u044F \u0441\u0435\u043D\u0441\u0443, \u043D\u0435\u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u043E \u0437\u0440\u043E\u0437\u0443\u043C\u0456\u043B\u0456 \u0456\u0434\u0456\u043E\u043C\u0438, \u0445\u0438\u0431\u043D\u0456 \u0434\u0440\u0443\u0437\u0456 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430, \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0456 \u0437\u043D\u0430\u0447\u0435\u043D\u043D\u044F \u0441\u043B\u0456\u0432.
-2. \u0406\u0434\u0456\u043E\u0441\u0442\u0438\u043B\u044C: \u0447\u0438 \u0437\u0432\u0443\u0447\u0438\u0442\u044C \u0446\u0435 \u044F\u043A \u0446\u0435\u0439 \u0430\u0432\u0442\u043E\u0440 (\u0440\u0438\u0442\u043C, \u0434\u043E\u0432\u0436\u0438\u043D\u0430 \u043F\u0435\u0440\u0456\u043E\u0434\u0456\u0432, \u0440\u0435\u0433\u0456\u0441\u0442\u0440, \u0456\u0440\u043E\u043D\u0456\u044F, \u043C\u0435\u0445\u0430\u043D\u0456\u0437\u043C\u0438 \u0433\u0443\u043C\u043E\u0440\u0443) \u2014 \u0437\u0430 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u043E\u043C.
-3. \u041D\u0430\u0441\u0442\u0440\u0456\u0439 \u0456 \u0435\u0444\u0435\u043A\u0442 \u043D\u0430 \u0447\u0438\u0442\u0430\u0447\u0430 \u2014 \u0442\u0430\u043A\u0438\u0439 \u0441\u0430\u043C\u0438\u0439, \u044F\u043A \u0432 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0456.
-4. \u041F\u0440\u0438\u0440\u043E\u0434\u043D\u0456\u0441\u0442\u044C \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u0457: \u0430\u043D\u0442\u0438\u043A\u0430\u043B\u044C\u043A\u043E\u0432\u0456 \u043F\u0440\u0430\u0432\u0438\u043B\u0430, \u043F\u043E\u0440\u044F\u0434\u043E\u043A \u0441\u043B\u0456\u0432, \u043C\u0438\u043B\u043E\u0437\u0432\u0443\u0447\u043D\u0456\u0441\u0442\u044C (\u0447\u0435\u0440\u0433\u0443\u0432\u0430\u043D\u043D\u044F \u0443/\u0432, \u0456/\u0439), \u0432\u0456\u0434\u0441\u0443\u0442\u043D\u0456\u0441\u0442\u044C \u0440\u0443\u0441\u0438\u0437\u043C\u0456\u0432 \u0456 \u043A\u0430\u043D\u0446\u0435\u043B\u044F\u0440\u0438\u0437\u043C\u0456\u0432, \u0436\u0438\u0432\u0430 \u043C\u043E\u0432\u0430 \u0434\u0456\u0430\u043B\u043E\u0433\u0456\u0432, \u043F\u0440\u0430\u0432\u043E\u043F\u0438\u0441 2019, \u043F\u0443\u043D\u043A\u0442\u0443\u0430\u0446\u0456\u044F \u0434\u0456\u0430\u043B\u043E\u0433\u0456\u0432.
-5. \u0423\u0437\u0433\u043E\u0434\u0436\u0435\u043D\u0456\u0441\u0442\u044C \u0456\u043C\u0435\u043D, \u0440\u0435\u0430\u043B\u0456\u0439 \u0456 \u0442\u0435\u0440\u043C\u0456\u043D\u0456\u0432 \u0437 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u043E\u043C \u0456 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u043C\u0438 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430\u043C\u0438.
-6. \u041E\u0431\u0440\u0430\u0437\u043D\u0456\u0441\u0442\u044C: \u043A\u043E\u0436\u043D\u0430 \u043C\u0435\u0442\u0430\u0444\u043E\u0440\u0430, \u043F\u043E\u0440\u0456\u0432\u043D\u044F\u043D\u043D\u044F, \u0456\u0434\u0456\u043E\u043C\u0430, \u0433\u0440\u0430 \u0441\u043B\u0456\u0432, \u0430\u043B\u044E\u0437\u0456\u044F \u2014 \u0447\u0438 \u0432\u0434\u0430\u043B\u043E \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E; \u0437\u0430 \u043F\u043E\u0442\u0440\u0435\u0431\u0438 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u0441\u0438\u043B\u044C\u043D\u0456\u0448\u0435 \u0440\u0456\u0448\u0435\u043D\u043D\u044F.
-\u0412\u0438\u043F\u0440\u0430\u0432\u043B\u044F\u0439 \u043B\u0438\u0448\u0435 \u0442\u0435, \u0449\u043E \u0441\u043F\u0440\u0430\u0432\u0434\u0456 \u043F\u043E\u043B\u0456\u043F\u0448\u0443\u0454 \u0442\u0435\u043A\u0441\u0442; \u0434\u043E\u0431\u0440\u0435 \u2014 \u043D\u0435 \u0447\u0456\u043F\u0430\u0439.
+${checks.length ? `
+<automatic_checks>
+\u041F\u0440\u043E\u0433\u0440\u0430\u043C\u0430 \u043F\u043E\u043C\u0456\u0442\u0438\u043B\u0430 (\u043F\u0435\u0440\u0435\u0432\u0456\u0440 \u043A\u043E\u0436\u043D\u0435: \u043C\u043E\u0436\u0435 \u0431\u0443\u0442\u0438 \u0445\u0438\u0431\u043D\u0430 \u0442\u0440\u0438\u0432\u043E\u0433\u0430, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 \u0447\u0438\u0441\u043B\u043E \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u043E \u0441\u043B\u043E\u0432\u0430\u043C\u0438):
+${checks.map((c) => `\u2013 \u0430\u0431\u0437. ${c.p}, ${c.kind}: ${c.text}`).join("\n")}
+</automatic_checks>
+` : ""}
+\u041F\u0435\u0440\u0435\u0432\u0456\u0440 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0443, \u0437\u0432\u0456\u0440\u044F\u044E\u0447\u0438\u0441\u044C \u0437 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u043E\u043C, \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u043E\u043C \u0456 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0454\u043C:
+1. \u0422\u043E\u0447\u043D\u0456\u0441\u0442\u044C: \u043F\u0440\u043E\u043F\u0443\u0441\u043A\u0438, \u0434\u043E\u0434\u0430\u0432\u0430\u043D\u043D\u044F, \u0437\u043C\u0456\u0449\u0435\u043D\u043D\u044F \u0441\u0435\u043D\u0441\u0443, \u0445\u0438\u0431\u043D\u043E \u0437\u0440\u043E\u0437\u0443\u043C\u0456\u043B\u0456 \u0456\u0434\u0456\u043E\u043C\u0438, \u0445\u0438\u0431\u043D\u0456 \u0434\u0440\u0443\u0437\u0456, \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0456 \u0437\u043D\u0430\u0447\u0435\u043D\u043D\u044F.
+2. \u041B\u043E\u0433\u0456\u043A\u0430 \u0441\u0446\u0435\u043D\u0438: \u0447\u0438 \u0437 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0443 \u043E\u0434\u043D\u043E\u0437\u043D\u0430\u0447\u043D\u043E \u044F\u0441\u043D\u043E, \u0445\u0442\u043E \u0449\u043E \u0440\u043E\u0431\u0438\u0442\u044C, \u0445\u0442\u043E \u0434\u0435 \u043F\u0435\u0440\u0435\u0431\u0443\u0432\u0430\u0454, \u043A\u043E\u043C\u0443 \u0449\u043E \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C, \u0434\u043E \u043A\u043E\u0433\u043E \u0432\u0456\u0434\u043D\u043E\u0441\u044F\u0442\u044C\u0441\u044F \u0437\u0430\u0439\u043C\u0435\u043D\u043D\u0438\u043A\u0438 \u2014 \u0442\u0430\u043A \u0441\u0430\u043C\u043E, \u044F\u043A \u0432 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0456.
+3. \u0420\u0435\u0433\u0456\u0441\u0442\u0440: \u0447\u0438 \u043A\u043E\u0436\u0435\u043D \u0443\u0440\u0438\u0432\u043E\u043A \u0437\u0432\u0443\u0447\u0438\u0442\u044C \u0442\u0456\u0454\u044E \u043C\u043E\u0432\u043E\u044E, \u044F\u043A\u043E\u044E \u043C\u0430\u0454 \u0437\u0430 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u043E\u043C (\u043A\u043E\u0436\u043D\u0430 \u0441\u0444\u0435\u0440\u0430 \u0439 \u043A\u043E\u0436\u0435\u043D \u043F\u0435\u0440\u0441\u043E\u043D\u0430\u0436 \u0433\u043E\u0432\u043E\u0440\u044F\u0442\u044C \u043F\u043E-\u0441\u0432\u043E\u0454\u043C\u0443), \u0447\u0438 \u0442\u0430\u043A \u0441\u043F\u0440\u0430\u0432\u0434\u0456 \u043A\u0430\u0436\u0443\u0442\u044C \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u043E\u044E \u0432 \u0442\u0430\u043A\u0456\u0439 \u0441\u0438\u0442\u0443\u0430\u0446\u0456\u0457.
+4. \u0406\u0434\u0456\u043E\u0441\u0442\u0438\u043B\u044C, \u0440\u0438\u0442\u043C, \u043D\u0430\u0441\u0442\u0440\u0456\u0439, \u0456\u0440\u043E\u043D\u0456\u044F: \u0442\u0430\u043A\u0438\u0439 \u0441\u0430\u043C\u0438\u0439 \u0435\u0444\u0435\u043A\u0442 \u043D\u0430 \u0447\u0438\u0442\u0430\u0447\u0430, \u044F\u043A \u0432 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0456.
+5. \u0421\u043B\u043E\u0432\u0435\u0441\u043D\u0456 \u043F\u0435\u0440\u0435\u043A\u043B\u0438\u0447\u043A\u0438: \u0447\u0438 \u043D\u0435 \u0437\u0430\u0433\u0443\u0431\u043B\u0435\u043D\u043E \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0432, \u043E\u0434\u043D\u043E\u043A\u043E\u0440\u0435\u043D\u0435\u0432\u0438\u0445 \u0441\u043B\u0456\u0432, \u043F\u0440\u043E\u0442\u0438\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u044C, \u043D\u0430 \u044F\u043A\u0438\u0445 \u0442\u0440\u0438\u043C\u0430\u0454\u0442\u044C\u0441\u044F \u0434\u0443\u043C\u043A\u0430 \u0430\u0431\u043E \u0436\u0430\u0440\u0442.
+6. \u041F\u0440\u0438\u0440\u043E\u0434\u043D\u0456\u0441\u0442\u044C: \u043A\u0430\u043B\u044C\u043A\u0438, \u043A\u0430\u043D\u0446\u0435\u043B\u044F\u0440\u0438\u0437\u043C\u0438, \u0440\u0443\u0441\u0438\u0437\u043C\u0438, \u043F\u043E\u0440\u044F\u0434\u043E\u043A \u0441\u043B\u0456\u0432, \u043C\u0438\u043B\u043E\u0437\u0432\u0443\u0447\u043D\u0456\u0441\u0442\u044C, \u043F\u0440\u0430\u0432\u043E\u043F\u0438\u0441 2019, \u043F\u0443\u043D\u043A\u0442\u0443\u0430\u0446\u0456\u044F \u0434\u0456\u0430\u043B\u043E\u0433\u0456\u0432.
+7. \u0406\u043C\u0435\u043D\u0430 \u0439 \u0442\u0435\u0440\u043C\u0456\u043D\u0438 \u2014 \u0441\u0442\u0440\u043E\u0433\u043E \u0437\u0430 \u0433\u043B\u043E\u0441\u0430\u0440\u0456\u0454\u043C \u0456 \u043F\u0430\u0441\u043F\u043E\u0440\u0442\u043E\u043C.
+\u0412\u0438\u043F\u0440\u0430\u0432\u043B\u044F\u0439 \u043B\u0438\u0448\u0435 \u0442\u0435, \u0449\u043E \u0441\u043F\u0440\u0430\u0432\u0434\u0456 \u043F\u043E\u043B\u0456\u043F\u0448\u0443\u0454 \u0442\u0435\u043A\u0441\u0442; \u0434\u043E\u0431\u0440\u0435 \u2014 \u043D\u0435 \u0447\u0456\u043F\u0430\u0439. \u041D\u0435 \u043F\u0435\u0440\u0435\u043F\u0438\u0441\u0443\u0439 \u0443\u0432\u0435\u0441\u044C \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442: \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u0439 \u041B\u0418\u0428\u0415 \u043F\u0440\u0430\u0432\u043A\u0438.
 ${p.footnotes ? `
-${FOOTNOTE_RULES}
+${FOOTNOTE_RULES.replace("\u2022 \u041F\u043E\u0437\u043D\u0430\u0447\u0430\u0439 \u043C\u0456\u0441\u0446\u0435 \u043C\u0430\u0440\u043A\u0435\u0440\u043E\u043C [^k] \u043E\u0434\u0440\u0430\u0437\u0443 \u043F\u0456\u0441\u043B\u044F \u0441\u043B\u043E\u0432\u0430, \u0434\u043E \u0440\u043E\u0437\u0434\u0456\u043B\u043E\u0432\u043E\u0433\u043E \u0437\u043D\u0430\u043A\u0430 (\u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434: \xAB\u0431\u0430\u043A\u0430\u043B\u0456\u0439\u043D\u0438\u043A\u0430[^1],\xBB). k \u2014 \u043D\u043E\u043C\u0435\u0440 \u0443 \u043C\u0435\u0436\u0430\u0445 \u0446\u044C\u043E\u0433\u043E \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430, \u0432\u0456\u0434 1.\n", "")}
 
 ${explainedSoFar(p, i)}` : ""}
-\u0414\u0430\u0439 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u0420\u0406\u0412\u041D\u041E \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456:
-<final>
-[[1]] \u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u0438\u0439 \u0442\u0435\u043A\u0441\u0442 \u043F\u0435\u0440\u0448\u043E\u0433\u043E \u0430\u0431\u0437\u0430\u0446\u0443
-\u2026
-[[${n}]] \u2026
-</final>
+\u0412\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u0420\u0406\u0412\u041D\u041E \u0443 \u0444\u043E\u0440\u043C\u0430\u0442\u0456:
+<edits>
+[{"p": \u043D\u043E\u043C\u0435\u0440 \u0430\u0431\u0437\u0430\u0446\u0443, "before": "\u0422\u041E\u0427\u041D\u0410 \u0446\u0438\u0442\u0430\u0442\u0430 \u0437 \u0447\u0435\u0440\u043D\u0435\u0442\u043A\u0438, \u0441\u0438\u043C\u0432\u043E\u043B \u0443 \u0441\u0438\u043C\u0432\u043E\u043B; \u0446\u0456\u043B\u0456 \u0441\u043B\u043E\u0432\u0430; \u043C\u0456\u043D\u0456\u043C\u0430\u043B\u044C\u043D\u0430, \u0430\u043B\u0435 \u043E\u0434\u043D\u043E\u0437\u043D\u0430\u0447\u043D\u0430 \u0432 \u043C\u0435\u0436\u0430\u0445 \u0430\u0431\u0437\u0430\u0446\u0443", "after": "\u043D\u0430 \u0449\u043E \u0437\u0430\u043C\u0456\u043D\u0438\u0442\u0438"}]
+</edits>
 <notes>
-[JSON-\u043C\u0430\u0441\u0438\u0432 \u0440\u0456\u0448\u0435\u043D\u044C, \u044F\u043A\u0456 \u0432\u0430\u0440\u0442\u043E \u0437\u043D\u0430\u0442\u0438 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0435\u0432\u0456: \u043A\u043E\u0436\u043D\u0430 \u043C\u0435\u0442\u0430\u0444\u043E\u0440\u0430/\u0456\u0434\u0456\u043E\u043C\u0430/\u0433\u0440\u0430 \u0441\u043B\u0456\u0432/\u0430\u043B\u044E\u0437\u0456\u044F/\u0440\u0435\u0430\u043B\u0456\u044F/\u0456\u043C'\u044F \u0446\u044C\u043E\u0433\u043E \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430, \u0430 \u0442\u0430\u043A\u043E\u0436 \u043A\u043E\u0436\u043D\u0435 \u0441\u0443\u043C\u043D\u0456\u0432\u043D\u0435 \u043C\u0456\u0441\u0446\u0435. \u0424\u043E\u0440\u043C\u0430\u0442 \u0435\u043B\u0435\u043C\u0435\u043D\u0442\u0430:
-{"p": \u043D\u043E\u043C\u0435\u0440 \u0430\u0431\u0437\u0430\u0446\u0443, "type": "metaphor|simile|idiom|wordplay|allusion|realia|name|term|accuracy|style|doubt", "src": "\u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443", "uk": "\u044F\u043A \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0435\u043D\u043E", "strategy": "\u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043D\u044F \u043E\u0431\u0440\u0430\u0437\u0443|\u0437\u0430\u043C\u0456\u043D\u0430 \u043E\u0431\u0440\u0430\u0437\u0443|\u043F\u0435\u0440\u0435\u0444\u0440\u0430\u0437\u0443\u0432\u0430\u043D\u043D\u044F|\u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0456\u044F|\u0442\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0446\u0456\u044F|\u043A\u0430\u043B\u044C\u043A\u0430|\u043E\u043F\u0438\u0441\u043E\u0432\u0438\u0439 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434|\u0433\u0435\u043D\u0435\u0440\u0430\u043B\u0456\u0437\u0430\u0446\u0456\u044F|\u043A\u043E\u043D\u043A\u0440\u0435\u0442\u0438\u0437\u0430\u0446\u0456\u044F|\u0444\u0443\u043D\u043A\u0446\u0456\u043E\u043D\u0430\u043B\u044C\u043D\u0438\u0439 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u043D\u0438\u043A|\u043E\u043F\u0443\u0449\u0435\u043D\u043D\u044F|\u2014", "comment": "\u043A\u043E\u0440\u043E\u0442\u043A\u0435 \u043E\u0431\u0491\u0440\u0443\u043D\u0442\u0443\u0432\u0430\u043D\u043D\u044F (1\u20132 \u0440\u0435\u0447\u0435\u043D\u043D\u044F)", "doubt": true \u044F\u043A\u0449\u043E \u0440\u0456\u0448\u0435\u043D\u043D\u044F \u0441\u0443\u043C\u043D\u0456\u0432\u043D\u0435 \u0456 \u043B\u044E\u0434\u0438\u043D\u0456 \u0432\u0430\u0440\u0442\u043E \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438, \u0456\u043D\u0430\u043A\u0448\u0435 false}]
+[\u041B\u0438\u0448\u0435 \u0442\u0435, \u0449\u043E \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447-\u043B\u044E\u0434\u0438\u043D\u0430 \u043C\u0430\u0454 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u0441\u0430\u043C\u0430 \u0430\u0431\u043E \u0437\u043D\u0430\u0442\u0438: \u0441\u0443\u043C\u043D\u0456\u0432\u043D\u0456 \u0440\u0456\u0448\u0435\u043D\u043D\u044F, \u043D\u0435\u043E\u0447\u0435\u0432\u0438\u0434\u043D\u0430 \u0433\u0440\u0430 \u0441\u043B\u0456\u0432, \u0441\u0432\u0456\u0434\u043E\u043C\u0435 \u0432\u0456\u0434\u0445\u0438\u043B\u0435\u043D\u043D\u044F \u0432\u0456\u0434 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443. 0\u20134 \u043D\u0430 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442. {"p": \u043D\u043E\u043C\u0435\u0440 \u0430\u0431\u0437\u0430\u0446\u0443, "type": "metaphor|idiom|wordplay|allusion|realia|name|term|accuracy|style|doubt", "src": "\u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443", "uk": "\u044F\u043A \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0435\u043D\u043E", "strategy": "\u043A\u043E\u0440\u043E\u0442\u043A\u043E", "comment": "\u043E\u0434\u043D\u0435 \u0440\u0435\u0447\u0435\u043D\u043D\u044F", "doubt": true|false}]
 </notes>${p.footnotes ? `
 <footnotes>
-[JSON-\u043C\u0430\u0441\u0438\u0432 \u043F\u0440\u0438\u043C\u0456\u0442\u043E\u043A \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430 \u0434\u043B\u044F \u043C\u0430\u0440\u043A\u0435\u0440\u0456\u0432 [^k] \u0443 \u0442\u0435\u043A\u0441\u0442\u0456: {"id": k, "text": "\u0442\u0435\u043A\u0441\u0442 \u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0438"}; \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u0439 \u043C\u0430\u0441\u0438\u0432 [], \u044F\u043A\u0449\u043E \u043F\u0440\u0438\u043C\u0456\u0442\u043E\u043A \u043D\u0435\u043C\u0430\u0454]
-</footnotes>` : ""}`,
-    onText: (full) => {
-      patch(p.id, { progress: full.slice(-5e3) }).catch(() => {
-      });
+[\u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0438 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447\u0430: {"p": \u043D\u043E\u043C\u0435\u0440 \u0430\u0431\u0437\u0430\u0446\u0443, "anchor": "\u0422\u041E\u0427\u041D\u0415 \u0441\u043B\u043E\u0432\u043E \u0447\u0438 \u0432\u0438\u0441\u043B\u0456\u0432 \u0437 \u0442\u0435\u043A\u0441\u0442\u0443 \u043F\u0456\u0441\u043B\u044F \u043F\u0440\u0430\u0432\u043E\u043A, \u043F\u0456\u0441\u043B\u044F \u044F\u043A\u043E\u0433\u043E \u0441\u0442\u0430\u043D\u0435 \u0432\u0438\u043D\u043E\u0441\u043A\u0430", "text": "\u0442\u0435\u043A\u0441\u0442 \u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0438"}; \u043F\u043E\u0440\u043E\u0436\u043D\u0456\u0439 \u043C\u0430\u0441\u0438\u0432, \u044F\u043A\u0449\u043E \u043D\u0435 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0456]
+</footnotes>` : ""}
+\u042F\u043A\u0449\u043E \u043E\u0434\u043D\u0443 \u0437\u043C\u0456\u043D\u0443 \u0442\u0440\u0435\u0431\u0430 \u0443\u0437\u0433\u043E\u0434\u0438\u0442\u0438 \u0456\u0437 \u0441\u0443\u0441\u0456\u0434\u043D\u0456\u043C\u0438 \u0441\u043B\u043E\u0432\u0430\u043C\u0438, \u0432\u043A\u043B\u044E\u0447\u0438 \u0457\u0445 \u0443 before/after. \u042F\u043A\u0449\u043E \u0430\u0431\u0437\u0430\u0446 \u0442\u0440\u0435\u0431\u0430 \u043F\u0435\u0440\u0435\u043F\u0438\u0441\u0430\u0442\u0438 \u043C\u0430\u0439\u0436\u0435 \u043F\u043E\u0432\u043D\u0456\u0441\u0442\u044E, \u0434\u0430\u0439 {"p": \u043D\u043E\u043C\u0435\u0440, "rewrite": "\u043D\u043E\u0432\u0438\u0439 \u0442\u0435\u043A\u0441\u0442 \u0430\u0431\u0437\u0430\u0446\u0443"}.`
+  };
+}
+function applyReview(p, i, text) {
+  const seg = p.segments[i];
+  if (between(text, "edits") == null) throw new Error("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0440\u043E\u0437\u0456\u0431\u0440\u0430\u0442\u0438 \u0440\u0435\u0434\u0430\u043A\u0442\u0443\u0440\u0443 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430 " + (i + 1));
+  const base = [...seg.draft], edits = parseNotes(between(text, "edits"));
+  for (const e of edits) if (e?.rewrite && base[+e.p - 1] != null) base[+e.p - 1] = String(e.rewrite);
+  const items = [
+    ...edits.filter((e) => e?.before && e.after != null && e.before !== e.after).map((e) => {
+      let q = +e.p;
+      const has = (k, t) => (base[k - 1] || "").includes(t);
+      let before = String(e.before);
+      if (!has(q, before)) {
+        const t = typo(before);
+        const k = base.findIndex((x) => x.includes(before) || x.includes(t)) + 1;
+        if (k) {
+          q = has(q, t) ? q : k;
+          before = base[q - 1].includes(before) ? before : t;
+        }
+      }
+      return { type: "edit", p: q, before, after: String(e.after) };
+    }),
+    ...(p.footnotes ? parseNotes(between(text, "footnotes")) : []).filter((f) => f?.anchor && f.text).map((f) => ({ type: "footnote_add", p: +f.p, anchor: typo(String(f.anchor)), text: String(f.text).trim() }))
+  ];
+  const eds = applyPlan({ final: base, fn: [] }, items.filter((x) => x.type === "edit"));
+  const res = applyPlan({ final: eds.paras.map(typo), fn: [] }, items.filter((x) => x.type !== "edit"));
+  const notes = parseNotes(between(text, "notes")).filter((x) => x && typeof x === "object");
+  for (const f of eds.failed) notes.push({ p: f.p, type: "style", src: "", uk: f.before, strategy: "\u043F\u0440\u0430\u0432\u043A\u0443 \u043D\u0435 \u0432\u043D\u0435\u0441\u0435\u043D\u043E \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E", comment: `\u0420\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u0440\u0430\u0434\u0438\u0442\u044C: \xAB${f.after}\xBB`, doubt: true });
+  const segs = [...p.segments];
+  segs[i] = { ...seg, final: res.paras, fn: res.fn, notes, pol: false, nedits: eds.done.length + edits.filter((e) => e?.rewrite).length };
+  segs[i].final = polishCode(p, segs, i, res.paras);
+  segs[i].checks = qa(seg.src, segs[i].final, p._ctx?.terms || []);
+  p.segments = segs;
+}
+async function stepReview(p, i) {
+  const t0 = Date.now();
+  const r = await callClaude({ ...reviewOpts(p, i), onText: (full) => {
+    patch(p.id, { progress: full.slice(-5e3) }).catch(() => {
+    });
+  } });
+  applyReview(p, i, r.text);
+  await patch(p.id, { segments: p.segments, progress: null, ...await addCost(p, p.model, r.usage, `review:${i + 1}`, Date.now() - t0) });
+}
+var needPolish = (s) => s.final && !s.user && !s.pol;
+function polishGroups(p) {
+  const out = [];
+  let cur = [], n = 0;
+  p.segments.forEach((s, i) => {
+    if (!needPolish(s)) {
+      if (cur.length) out.push(cur);
+      cur = [];
+      n = 0;
+      return;
+    }
+    const w = words(s.src.join(" "));
+    if (cur.length && n + w > 2300) {
+      out.push(cur);
+      cur = [];
+      n = 0;
+    }
+    cur.push(i);
+    n += w;
+  });
+  if (cur.length) out.push(cur);
+  return out;
+}
+function polishOpts(p, g) {
+  const c = p._ctx;
+  return {
+    model: p.model,
+    effort: "medium",
+    maxTokens: 14e3,
+    system: [
+      { type: "text", text: `\u0422\u0438 \u2014 \u0432\u0438\u0431\u0430\u0433\u043B\u0438\u0432\u0438\u0439 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0438\u0439 \u0447\u0438\u0442\u0430\u0447 \u0456 \u043B\u0456\u0442\u0435\u0440\u0430\u0442\u0443\u0440\u043D\u0438\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440. \u0422\u0438 \u041D\u0415 \u0431\u0430\u0447\u0438\u0448 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443: \u0447\u0438\u0442\u0430\u0454\u0448 \u043B\u0438\u0448\u0435 \u0443\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0438\u0439 \u0442\u0435\u043A\u0441\u0442, \u044F\u043A \u0447\u0438\u0442\u0430\u0432 \u0431\u0438 \u0439\u043E\u0433\u043E \u043F\u043E\u043A\u0443\u043F\u0435\u0446\u044C \u043A\u043D\u0438\u0436\u043A\u0438. \u0422\u0432\u043E\u044F \u0440\u043E\u0431\u043E\u0442\u0430 \u2014 \u0437\u043D\u0430\u0439\u0442\u0438 \u043C\u0456\u0441\u0446\u044F, \u0434\u0435 \u0432\u0438\u0434\u043D\u043E, \u0449\u043E \u0446\u0435 \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434: \u043D\u0435\u043F\u0440\u0438\u0440\u043E\u0434\u043D\u0438\u0439 \u043F\u043E\u0440\u044F\u0434\u043E\u043A \u0441\u043B\u0456\u0432, \u043A\u0430\u043B\u044C\u043A\u0430, \u0432\u0430\u0436\u043A\u0430 \u0447\u0438 \u0434\u0432\u043E\u0437\u043D\u0430\u0447\u043D\u0430 \u0444\u0440\u0430\u0437\u0430, \u043D\u0435\u0437\u0440\u043E\u0437\u0443\u043C\u0456\u043B\u0438\u0439 \u0437\u0430\u0439\u043C\u0435\u043D\u043D\u0438\u043A, \u0437\u0430\u0439\u0432\u0438\u0439 \u043A\u0430\u043D\u0446\u0435\u043B\u044F\u0440\u0438\u0437\u043C, \u0444\u0430\u043B\u044C\u0448\u0438\u0432\u0430 \u0456\u043D\u0442\u043E\u043D\u0430\u0446\u0456\u044F \u0440\u0435\u043F\u043B\u0456\u043A\u0438, \u043D\u0435\u0432\u0438\u043F\u0440\u0430\u0432\u0434\u0430\u043D\u0438\u0439 \u043F\u043E\u0432\u0442\u043E\u0440, \u0437\u0431\u0456\u0439 \u043C\u0438\u043B\u043E\u0437\u0432\u0443\u0447\u043D\u043E\u0441\u0442\u0456. \u0410\u0432\u0442\u043E\u0440\u0441\u044C\u043A\u0438\u0439 \u0441\u0442\u0438\u043B\u044C (\u0434\u043E\u0432\u0433\u0456 \u043F\u0435\u0440\u0456\u043E\u0434\u0438, \u0430\u0440\u0445\u0430\u0457\u0447\u043D\u0456\u0441\u0442\u044C, \u043F\u0438\u0448\u043D\u043E\u043C\u043E\u0432\u043D\u0456\u0441\u0442\u044C, \u0456\u0440\u043E\u043D\u0456\u044E) \u043D\u0435 \u0441\u043F\u0440\u043E\u0449\u0443\u0439: ${c ? "\u0439\u043E\u0433\u043E \u043E\u043F\u0438\u0441\u0430\u043D\u043E \u043D\u0438\u0436\u0447\u0435" : "\u0432\u0456\u043D \u043D\u0430\u0432\u043C\u0438\u0441\u043D\u0438\u0439"}. \u0421\u0435\u043D\u0441\u0443 \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439.` },
+      ...c ? [{ type: "text", text: `<style>
+${(c.book.passport_parts?.[0] || "").slice(0, 9e3)}
+</style>
+<chapter>
+${(p.card || "").slice(0, 5e3)}
+</chapter>
+<glossary>
+\u0426\u0456 \u0444\u043E\u0440\u043C\u0438 \u0437\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043E, \u0457\u0445 \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439:
+${c.terms.map((t) => chosenUk(t).join(" / ")).join("; ")}
+</glossary>${rulesBlock(c.rules)}` }] : []
+    ],
+    user: `${g.map((i) => curText(p.segments[i]).map((t, k) => `[${i + 1}.${k + 1}] ${t}`).join("\n\n")).join("\n\n")}
+
+\u0414\u0430\u0439 \u043B\u0438\u0448\u0435 \u0441\u043F\u0440\u0430\u0432\u0434\u0456 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0456 \u043F\u0440\u0430\u0432\u043A\u0438 (\u0437\u0430\u0437\u0432\u0438\u0447\u0430\u0439 3\u201315). \u041C\u0430\u0440\u043A\u0435\u0440\u0438 [^1] \u0456 [1] \u043D\u0435 \u0447\u0456\u043F\u0430\u0439. \u042F\u043A\u0449\u043E \u043D\u0435 \u043F\u0435\u0432\u0435\u043D, \u0449\u043E \u043F\u0440\u0430\u0432\u043A\u0430 \u043D\u0435 \u0437\u043C\u0456\u043D\u0438\u0442\u044C \u0441\u0435\u043D\u0441\u0443, \u043F\u043E\u0441\u0442\u0430\u0432 "risk": true \u2014 \u0457\u0457 \u043F\u043E\u0431\u0430\u0447\u0438\u0442\u044C \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u0430\u0447, \u0430\u043B\u0435 \u0442\u0435\u043A\u0441\u0442 \u043D\u0435 \u0437\u043C\u0456\u043D\u0438\u0442\u044C\u0441\u044F.
+<edits>
+[{"id":"1.2","before":"\u0422\u041E\u0427\u041D\u0410 \u0446\u0438\u0442\u0430\u0442\u0430, \u0441\u0438\u043C\u0432\u043E\u043B \u0443 \u0441\u0438\u043C\u0432\u043E\u043B, \u043E\u0434\u043D\u043E\u0437\u043D\u0430\u0447\u043D\u0430 \u0432 \u043C\u0435\u0436\u0430\u0445 \u0430\u0431\u0437\u0430\u0446\u0443","after":"\u044F\u043A \u043A\u0440\u0430\u0449\u0435","why":"\u0434\u043E 10 \u0441\u043B\u0456\u0432","risk":false}]
+</edits>`
+  };
+}
+function applyPolish(p, g, text) {
+  if (between(text, "edits") == null) throw new Error("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0440\u043E\u0437\u0456\u0431\u0440\u0430\u0442\u0438 \u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0431\u0435\u0437 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443");
+  const segs = [...p.segments];
+  for (const i of g) segs[i] = { ...segs[i], final: [...segs[i].final], notes: [...segs[i].notes || []], pol: true };
+  const marks = (t) => (t.match(/\[\^?\d+\]/g) || []).join();
+  for (const e of parseNotes(between(text, "edits"))) {
+    const m = String(e?.id || "").match(/(\d+)\.(\d+)/);
+    if (!m || !e.before || e.after == null) continue;
+    const i = +m[1] - 1, k = +m[2] - 1, s = segs[i];
+    if (!g.includes(i) || s.final[k] == null) continue;
+    const ok = s.final[k].includes(e.before) && marks(e.before) === marks(String(e.after));
+    if (ok && !e.risk) s.final[k] = typo(s.final[k].replace(e.before, () => e.after));
+    else if (s.final[k].includes(e.before)) s.notes.push({ p: k + 1, type: "style", src: "", uk: e.before, strategy: "\u0447\u0438\u0442\u0430\u043D\u043D\u044F \u0431\u0435\u0437 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443", comment: `\u041C\u043E\u0436\u043B\u0438\u0432\u043E, \u043A\u0440\u0430\u0449\u0435: \xAB${e.after}\xBB. ${e.why || ""}`, doubt: true });
+  }
+  for (const i of g) segs[i].checks = qa(segs[i].src, segs[i].final, p._ctx?.terms || []);
+  p.segments = segs;
+}
+async function stepPolish(p) {
+  const g = polishGroups(p)[0], t0 = Date.now();
+  const r = await callClaude(polishOpts(p, g));
+  applyPolish(p, g, r.text);
+  await patch(p.id, { segments: p.segments, progress: null, ...await addCost(p, p.model, r.usage, `polish:${g[0] + 1}-${g[g.length - 1] + 1}`, Date.now() - t0) });
+}
+async function stepBatch(p, kind) {
+  const J = p.batch;
+  const groups = J?.groups || (kind === "polish" ? polishGroups(p) : p.segments.map((s, i) => s.draft && !s.final ? [i] : null).filter(Boolean));
+  if (!J?.id) {
+    const id = await submitBatch(groups.map((g, k) => ({ id: `g${k}`, opts: kind === "polish" ? polishOpts(p, g) : reviewOpts(p, g[0]) })));
+    await patch(p.id, { batch: { id, kind, groups, at: (/* @__PURE__ */ new Date()).toISOString() } });
+    return "\u043F\u0430\u043A\u0435\u0442 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u043E, \u0437\u0430\u0437\u0432\u0438\u0447\u0430\u0439 \u0434\u043E \u0433\u043E\u0434\u0438\u043D\u0438; \u0432\u043A\u043B\u0430\u0434\u043A\u0443 \u043C\u043E\u0436\u043D\u0430 \u0437\u0430\u043A\u0440\u0438\u0442\u0438";
+  }
+  const r = await pollBatch(J.id);
+  if (!r.done) return `\u043F\u0430\u043A\u0435\u0442 \u0432 \u0440\u043E\u0431\u043E\u0442\u0456: \u0433\u043E\u0442\u043E\u0432\u043E ${r.counts.succeeded || 0} \u0437 ${groups.length}`;
+  const sum = { input: 0, output: 0, cache_read: 0, cache_write: 0, searches: 0 };
+  let bad = 0;
+  groups.forEach((g, k) => {
+    const x = r.res[`g${k}`];
+    if (!x?.ok) {
+      bad++;
+      if (x?.error && /credit balance|billing/i.test(x.error)) throw new CreditError(x.error);
+      return;
+    }
+    for (const q of ["input", "output", "cache_read", "cache_write"]) sum[q] += x.usage[q];
+    try {
+      if (kind === "polish") applyPolish(p, g, x.text);
+      else applyReview(p, g[0], x.text);
+    } catch (e) {
+      console.error(e);
+      bad++;
     }
   });
-  const block = between(r.text, "final");
-  const paras = block ? parseParas(block, n) : null;
-  if (!paras) throw new Error("\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0440\u043E\u0437\u0456\u0431\u0440\u0430\u0442\u0438 \u0440\u0435\u0434\u0430\u043A\u0442\u0443\u0440\u0443 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430 " + (i + 1));
-  for (let k = 0; k < n; k++) if (!paras[k]) paras[k] = seg.draft[k];
-  const notes = parseNotes(between(r.text, "notes"));
-  const fx = fixFootnotes(paras, p.footnotes ? parseFootnotes(between(r.text, "footnotes")) : []);
-  const segs = [...p.segments];
-  segs[i] = { ...seg, final: fx.paras, fn: fx.fn, notes };
-  p.segments = segs;
-  await patch(p.id, { segments: segs, progress: null, ...await addCost(p, p.model, r.usage, `review:${i + 1}`, Date.now() - t0) });
+  await patch(p.id, { segments: p.segments, batch: bad ? { live: kind } : null, ...await addCost(p, p.model, sum, `${kind}: \u043F\u0430\u043A\u0435\u0442 \xD7${groups.length}`, Date.now() - new Date(J.at).getTime(), true) });
+  return null;
 }
-var curText = (s) => s.user || s.final || s.draft || [];
 function stemOf(w) {
   const t = w.trim().toLowerCase();
   return t.length > 5 ? t.slice(0, t.length - 2) : t;
@@ -779,13 +1963,22 @@ ${rev.understanding.split("\n").map((l) => "  " + l).join("\n")}
 }
 function nextStep(p) {
   const parts = p.analysis_parts || [];
-  for (let k = 0; k < ANALYSIS_PARTS.length; k++) if (!parts[k]) return { kind: "analyze", i: k };
-  if (!p.analysis) return { kind: "join", i: 0 };
-  if (p.pause_after_analysis && !p.approved) return null;
-  for (let i = 0; i < p.segments.length; i++) {
-    if (!p.segments[i].draft) return { kind: "translate", i };
-    if (!p.segments[i].final) return { kind: "review", i };
+  if (!p.book_id) {
+    for (let k = 0; k < ANALYSIS_PARTS.length; k++) if (!parts[k]) return { kind: "analyze", i: k };
+    if (!p.analysis) return { kind: "join", i: 0 };
+    if (p.pause_after_analysis && !p.approved) return null;
   }
+  for (let i = 0; i < p.segments.length; i++) {
+    const s = p.segments[i];
+    if (s.user && !s.draft) continue;
+    if (!s.draft) return { kind: "translate", i };
+    if (!s.final && !p._ctx?.book.batch) return { kind: "review", i };
+  }
+  const bat = p._ctx?.book.batch;
+  const rv = p.segments.findIndex((s) => s.draft && !s.final);
+  if (rv >= 0) return bat && p.batch?.live !== "review" ? { kind: "batch-review", i: 0 } : { kind: "review", i: rv };
+  if (p.polish && p.segments.some(needPolish)) return bat && p.batch?.live !== "polish" ? { kind: "batch-polish", i: 0 } : { kind: "polish", i: p.segments.findIndex(needPolish) };
+  if (p.stage === "learning") return { kind: "learn", i: 0 };
   const rev = (p.revisions || []).find((r) => r.status === "running");
   if (rev) {
     const phase = rev.phase || "interpret";
@@ -800,10 +1993,10 @@ function nextStep(p) {
   }
   return { kind: "done", i: 0 };
 }
-var stepLabel = (s, p) => s.kind === "interpret" ? `\u0414\u043E\u0440\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u043D\u043D\u044F (\u0440\u0430\u0443\u043D\u0434 ${s.n}): \u043E\u0441\u043C\u0438\u0441\u043B\u044E\u044E \u043F\u043E\u0431\u0430\u0436\u0430\u043D\u043D\u044F` : s.kind === "plan" ? `\u0414\u043E\u0440\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u043D\u043D\u044F (\u0440\u0430\u0443\u043D\u0434 ${s.n}): \u043F\u043B\u0430\u043D \u043F\u0440\u0430\u0432\u043E\u043A, \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 ${s.i + 1}/${p.segments.length}` : s.kind === "apply" ? `\u0414\u043E\u0440\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u043D\u043D\u044F (\u0440\u0430\u0443\u043D\u0434 ${s.n}): \u0432\u043D\u043E\u0448\u0443 \u0437\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u0456 \u043F\u0440\u0430\u0432\u043A\u0438, \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 ${s.i + 1}/${p.segments.length}` : s.kind === "analyze" ? `\u0410\u043D\u0430\u043B\u0456\u0437 \u0442\u0435\u043A\u0441\u0442\u0443: ${ANALYSIS_PARTS[s.i].title}` : s.kind === "translate" ? `\u041F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430 ${s.i + 1}/${p.segments.length}` : s.kind === "review" ? `\u0420\u0435\u0434\u0430\u043A\u0442\u0443\u0440\u0430 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430 ${s.i + 1}/${p.segments.length}` : s.kind;
-async function kickNext(id) {
+var stepLabel = (s, p) => s.kind === "polish" ? "\u0427\u0438\u0442\u0430\u043D\u043D\u044F \u0431\u0435\u0437 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443: \u0447\u0438 \u0437\u0432\u0443\u0447\u0438\u0442\u044C \u043F\u0440\u0438\u0440\u043E\u0434\u043D\u043E" : s.kind === "learn" ? "\u0412\u0447\u0443\u0441\u044F \u043D\u0430 \u0442\u0432\u043E\u0457\u0445 \u043F\u0440\u0430\u0432\u043A\u0430\u0445" : s.kind === "batch-review" ? "\u0420\u0435\u0434\u0430\u043A\u0442\u0443\u0440\u0430 \u0440\u043E\u0437\u0434\u0456\u043B\u0443" : s.kind === "batch-polish" ? "\u0427\u0438\u0442\u0430\u043D\u043D\u044F \u0431\u0435\u0437 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B\u0443" : s.kind === "interpret" ? `\u0414\u043E\u0440\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u043D\u043D\u044F (\u0440\u0430\u0443\u043D\u0434 ${s.n}): \u043E\u0441\u043C\u0438\u0441\u043B\u044E\u044E \u043F\u043E\u0431\u0430\u0436\u0430\u043D\u043D\u044F` : s.kind === "plan" ? `\u0414\u043E\u0440\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u043D\u043D\u044F (\u0440\u0430\u0443\u043D\u0434 ${s.n}): \u043F\u043B\u0430\u043D \u043F\u0440\u0430\u0432\u043E\u043A, \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 ${s.i + 1}/${p.segments.length}` : s.kind === "apply" ? `\u0414\u043E\u0440\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u043D\u043D\u044F (\u0440\u0430\u0443\u043D\u0434 ${s.n}): \u0432\u043D\u043E\u0448\u0443 \u0437\u0430\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u0456 \u043F\u0440\u0430\u0432\u043A\u0438, \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 ${s.i + 1}/${p.segments.length}` : s.kind === "analyze" ? `\u0410\u043D\u0430\u043B\u0456\u0437 \u0442\u0435\u043A\u0441\u0442\u0443: ${ANALYSIS_PARTS[s.i].title}` : s.kind === "translate" ? `\u041F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430 ${s.i + 1}/${p.segments.length}` : s.kind === "review" ? `\u0420\u0435\u0434\u0430\u043A\u0442\u0443\u0440\u0430 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430 ${s.i + 1}/${p.segments.length}` : s.kind;
+async function kickNext(id, kind = "run") {
   try {
-    await fetch(SELF_URL, { method: "POST", headers: { "content-type": "application/json", "x-app-key": await appKey() }, body: JSON.stringify({ action: "run", id }) });
+    await fetch(SELF_URL, { method: "POST", headers: { "content-type": "application/json", "x-app-key": await appKey() }, body: JSON.stringify({ action: kind === "book" ? "book_tick" : "run", id }) });
   } catch (e) {
     console.error("chain failed", e);
   }
@@ -814,6 +2007,7 @@ async function worker(id) {
     await patch(id, { busy_until: null });
     return;
   }
+  if (p.book_id) await loadCtx(p);
   const s = nextStep(p);
   if (!s) {
     await patch(id, { status: "waiting_approval", busy_until: null, step: null });
@@ -822,6 +2016,12 @@ async function worker(id) {
   if (s.kind === "join") {
     await patch(id, { analysis: p.analysis_parts.join("\n\n---\n\n"), busy_until: null });
     return kickNext(id);
+  }
+  if (s.kind === "done" && p.book_id && p.stage === "translating") {
+    const segs = p.segments.map((x) => ({ ...x, ai: x.ai || curText(x) }));
+    await saveVersion({ ...p, segments: segs }, "\u0432\u0435\u0440\u0441\u0456\u044F \u0428\u0406");
+    await patch(id, { segments: segs, stage: "proof", status: "done", step: null, progress: null, busy_until: null, cur: {}, batch: null });
+    return;
   }
   if (s.kind === "done") {
     await patch(id, { status: "done", step: null, progress: null, busy_until: null, cur: {} });
@@ -848,7 +2048,8 @@ async function worker(id) {
     await patch(id, { status: "error", error: `\u041A\u0440\u043E\u043A \xAB${stepLabel(s, p)}\xBB \u043E\u0431\u0440\u0438\u0432\u0430\u0432\u0441\u044F 4 \u0440\u0430\u0437\u0438 \u043F\u043E\u0441\u043F\u0456\u043B\u044C (\u043B\u0456\u043C\u0456\u0442 \u0447\u0430\u0441\u0443 \u0430\u0431\u043E \u043C\u0435\u0440\u0435\u0436\u0430). \u0421\u043F\u0440\u043E\u0431\u0443\u0439 \u043C\u043E\u0434\u0435\u043B\u044C Sonnet \u0430\u0431\u043E \u043D\u0438\u0436\u0447\u0438\u0439 effort \u0456 \u043D\u0430\u0442\u0438\u0441\u043D\u0438 \xAB\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438\xBB.`, busy_until: null });
     return;
   }
-  p.cur = { key, attempts };
+  const isBatch = s.kind.startsWith("batch-");
+  p.cur = { key, attempts: isBatch ? 1 : attempts };
   await patch(id, { step: stepLabel(s, p), cur: p.cur, error: null, progress: null });
   let hbOn = true, hbPending = Promise.resolve();
   const hb = setInterval(() => {
@@ -867,14 +2068,32 @@ async function worker(id) {
     else if (s.kind === "interpret") await stepInterpret(p, p.revisions.find((r) => r.n === s.n));
     else if (s.kind === "plan") await stepPlan(p, s.i, p.revisions.find((r) => r.n === s.n));
     else if (s.kind === "apply") await stepApply(p, s.i, p.revisions.find((r) => r.n === s.n));
-    else await stepReview(p, s.i);
+    else if (s.kind === "polish") await stepPolish(p);
+    else if (s.kind === "learn") {
+      await stepLearn(p, addCost, patch);
+      await stopHb();
+      await patch(id, { status: "done", step: null, busy_until: null, cur: {} });
+      return;
+    } else if (isBatch) {
+      const w = await stepBatch(p, s.kind === "batch-polish" ? "polish" : "review");
+      if (w) {
+        await stopHb();
+        await patch(id, { step: `${stepLabel(s, p)}: ${w}`, busy_until: new Date(Date.now() + 5e4).toISOString(), cur: {} });
+        return;
+      }
+    } else await stepReview(p, s.i);
     await stopHb();
     await patch(id, { busy_until: null, cur: {} });
   } catch (e) {
     await stopHb();
     console.error(e);
+    if (e instanceof CreditError) {
+      await creditStop(e);
+      await patch(id, { status: "no_credit", error: creditMessage(e), progress: null, busy_until: null, cur: {} });
+      return;
+    }
     const msg = String(e?.message || e);
-    const fatal = /Anthropic 4(00|01|03|04)/.test(msg) || /credit|billing|invalid x-api-key/i.test(msg);
+    const fatal = /Anthropic 4(00|01|03|04)/.test(msg) || /invalid x-api-key|відмовилася/i.test(msg);
     await patch(id, { busy_until: null, ...fatal || attempts >= 3 ? { status: "error", error: msg } : { error: msg } });
     if (fatal || attempts >= 3) return;
   }
@@ -894,11 +2113,62 @@ Deno.serve(async (req) => {
     return json({ error: "bad json" }, 400);
   }
   try {
+    const br = await bookAction(b, { startBook, startChapter: startRun });
+    if (br) return br;
     switch (b.action) {
+      case "book_tick":
+        return json({ started: await startBook(b.id) });
+      case "credit":
+        return json(await creditInfo());
+      case "credit_set": {
+        if (b.clear) {
+          await db.from("lt_config").delete().eq("key", "balance");
+          return json(await creditInfo());
+        }
+        const v = Number(String(b.usd).replace(",", "."));
+        if (!isFinite(v) || v < 0 || v > 1e5) return json({ error: "\u0412\u043F\u0438\u0448\u0438 \u0441\u0443\u043C\u0443 \u0432 \u0434\u043E\u043B\u0430\u0440\u0430\u0445, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 18.40" }, 400);
+        if (b.add) {
+          const c = await creditInfo();
+          await setBalance(Math.max(0, c.left ?? 0) + v);
+        } else await setBalance(v);
+        return json(await creditInfo());
+      }
+      case "para": {
+        const { data: p } = await db.from("lt_projects").select("segments,status").eq("id", b.id).single();
+        if (!p) return json({ error: "not found" }, 404);
+        if (p.status === "running") return json({ error: "\u0417\u0430\u0447\u0435\u043A\u0430\u0439, \u043F\u043E\u043A\u0438 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u044C\u0441\u044F \u043F\u043E\u0442\u043E\u0447\u043D\u0430 \u0440\u043E\u0431\u043E\u0442\u0430" }, 409);
+        const segs = p.segments, s = segs[b.seg];
+        if (!s || s.src[b.p] == null) return json({ error: "\u041D\u0435\u043C\u0430\u0454 \u0442\u0430\u043A\u043E\u0433\u043E \u0430\u0431\u0437\u0430\u0446\u0443" }, 400);
+        const t = [...curText(s)];
+        while (t.length < s.src.length) t.push("");
+        t[b.p] = String(b.text || "").trim();
+        segs[b.seg] = { ...s, user: t };
+        await patch(b.id, { segments: segs });
+        return json({ ok: true });
+      }
+      case "tick": {
+        const sec = Math.min(120, Math.max(0, +b.sec || 0));
+        const { data: p } = await db.from("lt_projects").select("proof_sec").eq("id", b.id).single();
+        if (p && sec) await db.from("lt_projects").update({ proof_sec: (p.proof_sec || 0) + Math.round(sec) }).eq("id", b.id);
+        return json({ ok: true });
+      }
+      case "versions": {
+        const { data } = await db.from("lt_versions").select("id,label,at").eq("project_id", b.id).order("at", { ascending: false });
+        return json(data || []);
+      }
+      case "version_restore": {
+        const { data: v } = await db.from("lt_versions").select("*").eq("id", b.version).single();
+        const { data: p } = await db.from("lt_projects").select("*").eq("id", v?.project_id).single();
+        if (!v || !p) return json({ error: "\u0412\u0435\u0440\u0441\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E" }, 404);
+        if (["running", "waiting_revision"].includes(p.status)) return json({ error: "\u0421\u043F\u0435\u0440\u0448\u0443 \u0437\u0430\u0432\u0435\u0440\u0448\u0438 \u043F\u043E\u0442\u043E\u0447\u043D\u0443 \u0440\u043E\u0431\u043E\u0442\u0443" }, 409);
+        await saveVersion(p, "\u043F\u0435\u0440\u0435\u0434 \u0432\u0456\u0434\u043A\u0430\u0442\u043E\u043C");
+        await patch(p.id, { segments: v.segments.map((s) => ({ ...s, plan: null })) });
+        return json({ ok: true });
+      }
       case "ping":
         return json({ ok: true, hasKey: !!ANTHROPIC_KEY, models: Object.keys(PRICES) });
       case "list": {
-        const { data, error } = await db.from("lt_projects").select(LIST_COLS).order("updated_at", { ascending: false }).limit(100);
+        const { data, error } = await db.from("lt_projects").select(LIST_COLS).is("book_id", null).order("updated_at", { ascending: false }).limit(100);
         if (error) throw error;
         return json(data.map((r) => ({
           ...r,
@@ -917,7 +2187,7 @@ Deno.serve(async (req) => {
         const src = cleanSource(String(b.source || ""));
         const w = words(src);
         if (w < 20) return json({ error: "\u0422\u0435\u043A\u0441\u0442 \u0437\u0430\u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439" }, 400);
-        if (w > 6e4) return json({ error: `\u0422\u0435\u043A\u0441\u0442 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (${w} \u0441\u043B\u0456\u0432). \u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u2014 60 000 \u0441\u043B\u0456\u0432 \u0437\u0430 \u0440\u0430\u0437.` }, 400);
+        if (w > 6e4) return json({ error: `\u0422\u0435\u043A\u0441\u0442 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 (${w} \u0441\u043B\u0456\u0432). \u041C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u0434\u043B\u044F \u0443\u0440\u0438\u0432\u043A\u0430 \u2014 60 000 \u0441\u043B\u0456\u0432. \u0414\u043B\u044F \u0431\u0456\u043B\u044C\u0448\u043E\u0433\u043E \u0442\u0435\u043A\u0441\u0442\u0443 \u0441\u0442\u0432\u043E\u0440\u0438 \u043A\u043D\u0438\u0433\u0443.` }, 400);
         const model = PRICES[b.model] ? b.model : "claude-opus-5-5";
         const effort = ["low", "medium", "high", "xhigh", "max"].includes(b.effort) ? b.effort : "high";
         const row = {
@@ -931,6 +2201,8 @@ Deno.serve(async (req) => {
           web_research: b.web_research !== false,
           footnotes: b.footnotes !== false,
           segments: segment(src),
+          words: w,
+          polish: b.polish !== false,
           status: b.start === false ? "new" : "running"
         };
         const { data, error } = await db.from("lt_projects").insert(row).select("id").single();
@@ -972,6 +2244,13 @@ Deno.serve(async (req) => {
         const { data: p } = await db.from("lt_projects").select("*").eq("id", b.id).single();
         if (!p) return json({ error: "not found" }, 404);
         const f = { status: "running", error: null, cur: {} };
+        await saveVersion(p, "\u043F\u0435\u0440\u0435\u0434 \u043F\u043E\u0432\u0442\u043E\u0440\u043D\u0438\u043C \u043F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u043E\u043C");
+        if (p.book_id) {
+          if (b.what === "analysis") return json({ error: "\u041F\u0430\u0441\u043F\u043E\u0440\u0442 \u043A\u043D\u0438\u0433\u0438 \u0437\u043C\u0456\u043D\u044E\u0454\u0442\u044C\u0441\u044F \u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u0446\u0456 \u043A\u043D\u0438\u0433\u0438" }, 400);
+          f.stage = "translating";
+          f.batch = null;
+          f.lessons = null;
+        }
         if (b.what === "analysis") {
           f.analysis_parts = [];
           f.analysis = null;
@@ -985,7 +2264,7 @@ Deno.serve(async (req) => {
           f.segments = segs;
         } else if (b.what === "review") {
           const segs = [...p.segments];
-          segs[b.index] = { ...segs[b.index], final: null, notes: [] };
+          segs[b.index] = { ...segs[b.index], final: null, user: null, notes: [], pol: false, ai: null };
           f.segments = segs;
         }
         await patch(b.id, f);
@@ -1083,6 +2362,10 @@ Deno.serve(async (req) => {
             if (await startRun(r.id)) n++;
           }
         }
+        const { data: bs } = await db.from("lt_books").select("id,busy_until").eq("status", "running");
+        for (const r of bs || []) if (!r.busy_until || new Date(r.busy_until).getTime() < Date.now()) {
+          if (await startBook(r.id)) n++;
+        }
         return json({ restarted: n });
       }
       default:
@@ -1099,6 +2382,16 @@ async function startRun(id) {
   EdgeRuntime.waitUntil(worker(id).catch(async (e) => {
     console.error("worker", e);
     await patch(id, { busy_until: null, error: String(e?.message || e) }).catch(() => {
+    });
+  }));
+  return true;
+}
+async function startBook(id) {
+  const { data: ok } = await db.rpc("lt_claim_book", { p_id: id, p_seconds: STEP_LOCK_SECONDS });
+  if (!ok) return false;
+  EdgeRuntime.waitUntil(bookWorker(id, kickNext, startRun).catch(async (e) => {
+    console.error("book worker", e);
+    await patchBook(id, { busy_until: null, error: String(e?.message || e) }).catch(() => {
     });
   }));
   return true;

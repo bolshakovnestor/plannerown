@@ -24,7 +24,7 @@ a{color:var(--accent)}
 aside{border-right:1px solid var(--line);padding:18px 14px;position:sticky;top:0;height:100vh;overflow:auto;background:var(--bg)}
 main{padding:22px 28px 80px;max-width:1180px;width:100%;min-width:0}
 html,body{overflow-x:hidden}
-select.btn{width:auto;padding:4px 9px}
+select.btn{width:auto;max-width:100%;padding:4px 9px}
 .brand{font-family:var(--serif);font-size:20px;font-weight:600;margin:0 4px 2px}
 .brand small{display:block;font:12px var(--sans);color:var(--muted);font-weight:400}
 .btn{border:1px solid var(--line);background:var(--panel);padding:8px 14px;border-radius:9px;cursor:pointer;white-space:nowrap}
@@ -42,9 +42,9 @@ select.btn{width:auto;padding:4px 9px}
 .item b{display:block;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item span{font-size:12px;color:var(--muted)}
 .chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--chip);color:var(--muted)}
-.chip.running{color:var(--warn)}.chip.done{color:var(--ok)}.chip.error{color:var(--err)}.chip.waiting_approval{color:var(--accent)}
+.chip.running{color:var(--warn)}.chip.done{color:var(--ok)}.chip.error,.chip.no_credit{color:var(--err)}.chip.review,.chip.proof,.chip.lessons{color:var(--accent)}.chip.approved{color:var(--ok)}.chip.waiting_approval{color:var(--accent)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:var(--shadow);margin-bottom:16px}
-h1{font-family:var(--serif);font-weight:600;font-size:26px;margin:0 0 4px}
+h1{overflow-wrap:anywhere;font-family:var(--serif);font-weight:600;font-size:26px;margin:0 0 4px}
 h2{font-family:var(--serif);font-weight:600;font-size:19px;margin:0 0 10px}
 .sub{color:var(--muted);font-size:13px}
 label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
@@ -101,6 +101,30 @@ table.log td,table.log th{border-bottom:1px solid var(--line);padding:5px 6px;te
 .edit-area{min-height:140px;font-size:15px}
 .diff del{background:color-mix(in srgb,var(--err) 18%,transparent);text-decoration:line-through}
 .diff ins{background:color-mix(in srgb,var(--ok) 18%,transparent);text-decoration:none}
+.credit{margin-top:12px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer;font-size:13px;width:100%;text-align:left}
+.credit b{font-size:15px}.credit.low{border-color:var(--warn);color:var(--warn)}.credit.none{border-color:var(--err);color:var(--err)}
+.grp{font-size:12px;color:var(--muted);margin:14px 6px 2px}
+.stop{border:2px solid var(--err);border-radius:14px;padding:16px 18px;margin-bottom:16px;background:color-mix(in srgb,var(--err) 6%,var(--panel))}
+.stop h2{color:var(--err)}
+.ch{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;padding:11px 4px;border-bottom:1px solid var(--line)}
+.ch:last-child{border-bottom:0}.ch.open{cursor:pointer}.ch.open:hover b{color:var(--accent)}.ch b{font-weight:600}
+.ch .n{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.term{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0;background:var(--panel)}
+.term.ok{border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+.term .src{font-family:var(--serif);font-size:19px;font-weight:600}
+.term .q{font-family:var(--serif);color:var(--muted);font-size:14.5px;margin:6px 0 8px}
+.opt{display:grid;grid-template-columns:22px 1fr;gap:8px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;margin:6px 0;cursor:pointer;color:var(--ink);font-size:15px}
+.opt:hover{border-color:var(--accent)}.opt.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.opt input[type=radio],.opt input[type=checkbox]{margin-top:4px;width:17px;height:17px;accent-color:var(--accent)}
+.opt small{display:block;color:var(--muted);font-size:13px}.opt input[type=text]{margin-top:5px;padding:7px 9px}
+.sticky{position:sticky;bottom:10px;z-index:5}
+.uk[data-ed]{cursor:text}.uk[data-ed]:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.uk textarea{min-height:120px}
+.chk{color:var(--warn)}
+table.sp{border-collapse:collapse;width:100%;font-size:14px}table.sp td,table.sp th{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;vertical-align:top}
+table.sp input[type=text]{padding:6px 8px}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);max-width:460px;width:calc(100% - 32px);padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.4)}
 @media (max-width:860px){
   .app{grid-template-columns:1fr}
   aside{position:fixed;inset:0 25% 0 0;z-index:20;transform:translateX(-105%);transition:transform .2s;box-shadow:var(--shadow);height:100%}
@@ -119,12 +143,14 @@ table.log td,table.log th{border-bottom:1px solid var(--line);padding:5px 6px;te
 <script>
 const API = 'https://pbpykslavelftkerhtib.supabase.co/functions/v1/lit-translate';
 const MODELS = {
-  'claude-opus-5-5': {name:'Claude Opus 5.5 — найкраща якість (рекомендовано)', in:4, out:20, cr:.2, cw:5},
-  'claude-sonnet-5-5': {name:'Claude Sonnet 5.5 — удвічі дешевше', in:2, out:10, cr:.2, cw:2.5},
-  'claude-fable-5-1': {name:'Claude Fable 5.1 — найсильніша, дорога', in:10, out:50, cr:1, cw:12.5},
+  'claude-opus-5-5': {name:'Claude Opus 5.5 — перевірена на твоїх текстах', in:4, out:20, cr:.2, cw:5},
+  'claude-opus-5-6': {name:'Claude Opus 5.6 — нова, та сама ціна', in:4, out:20, cr:.2, cw:5},
+  'claude-sonnet-5-6': {name:'Claude Sonnet 5.6 — удвічі дешевше', in:2, out:10, cr:.1, cw:2.5},
+  'claude-sonnet-5-5': {name:'Claude Sonnet 5.5 — удвічі дешевше', in:2, out:10, cr:.1, cw:2.5},
+  'claude-fable-5-2': {name:'Claude Fable 5.2 — удвічі дорожча', in:8, out:40, cr:.2, cw:10},
 };
-const STATUS = {new:'нове', running:'працює', waiting_approval:'чекає твого затвердження', waiting_revision:'чекає затвердження правок', paused:'на паузі', done:'готово', error:'помилка'};
-const S = { key: lsGet('lt_key'), list: [], cur: null, tab: lsGet('lt_tab') || 'bi', view: 'list', poll: null, editAnalysis: false, editing: null, showDraft: {} };
+const STATUS = {new:'нове', running:'працює', waiting_approval:'чекає твого затвердження', waiting_revision:'чекає затвердження правок', paused:'на паузі', done:'готово', error:'помилка', no_credit:'бракує коштів', review:'чекає твого глосарія', active:'в роботі'};
+const S = { key: lsGet('lt_key'), list: [], cur: null, tab: lsGet('lt_tab') || 'bi', view: 'list', poll: null, editAnalysis: false, editing: null, showDraft: {}, books: [], book: null, btab: 'chapters', credit: null, ef: null };
 
 function lsGet(k){ try { return localStorage.getItem(k) || ''; } catch { return ''; } }
 function lsSet(k,v){ try { localStorage.setItem(k,v); } catch {} }
@@ -148,50 +174,148 @@ async function api(action, body = {}) {
   const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-key': S.key }, body: JSON.stringify({ action, ...body }) });
   const d = await r.json().catch(() => ({ error: 'Сервер повернув не JSON (' + r.status + ')' }));
   if (r.status === 401) { S.key = ''; lsSet('lt_key', ''); render(); throw new Error(d.error); }
-  if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+  if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
   return d;
 }
 
 // ───────── оцінка вартості ─────────
 function estimate(w, model, web) {
-  // калібровано на реальному прогоні (Opus 5.5: аналіз ≈ $0.75, ≈ $0.30 на кожні 350 слів перекладу+редактури)
-  const m = MODELS[model] || MODELS['claude-opus-5-5'];
-  const srcTok = w * 1.35, nseg = Math.max(1, Math.ceil(w / 350));
-  const analysis = (srcTok * 1.25 * m.in + 2 * srcTok * m.cr + 3 * (7500 + w * 0.4) * m.out) / 1e6 + (web ? 0.25 : 0);
-  const perSeg = (12700 * m.out + 2 * (srcTok + 12000) * m.cr + 3000 * m.in) / 1e6;
-  const total = analysis + nseg * perSeg + (srcTok + 12000) * m.cw / 1e6;
-  return { lo: total * 0.75, hi: total * 1.3, nseg, minutes: Math.round(4.5 + nseg * 2) };
+  // калібровано на розділі XI «Erewhon» (2538 слів, Opus 5.5): паспорт $0.86, переклад $0.59; редактура правками й читання без оригіналу дешевші за стару редактуру
+  const k = (MODELS[model] || MODELS['claude-opus-5-5']).out / 20;
+  const total = k * (0.6 + w * 0.00004) + (web ? 0.15 : 0) + (w / 1000) * k * 0.46, nseg = Math.max(1, Math.ceil(w / 600));
+  return { lo: total * 0.8, hi: total * 1.3, nseg, minutes: Math.round(4.5 + nseg * 2.6) };
+}
+function bookEstimate(w, model, batch) {
+  const k = (MODELS[model] || MODELS['claude-opus-5-5']).out / 20, t = w / 1000 * k;
+  const prep = t * (batch ? .02 : .04) + k * 2.6, chap = t * (.2 + .26 * (batch ? .5 : 1) + .02), fin = t * .03;
+  return { prep, chap, fin, total: prep + chap + fin };
 }
 
 // ───────── читання файлів ─────────
 async function loadScript(src){ return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
-async function readFile(file) {
+// Повертає {text} для уривка і {blocks:[{h,t}] | chapters} для книги
+async function readFile(file) { const r = await parseFile(file); return r.chapters ? r.chapters.map(c => [...c.heads, c.text].join('\n\n')).join('\n\n') : r.text; }
+const squash = t => String(t || '').replace(/[\u2060\ufeff\u00ad]/g, '').replace(/[ \t\n\r\u00a0]+/g, ' ').trim();
+function blocksOf(root) {
+  const out = [], BL = 'p,li,div,section,blockquote,h1,h2,h3,h4,h5,h6,pre,dt,dd,article,header,hgroup,ol,ul,table,figure';
+  root.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+  root.querySelectorAll('a').forEach(a => { // авторські примітки: посилання → [n], зворотні стрілки прибираємо
+    const ty = (a.getAttribute('epub:type') || '') + ' ' + (a.getAttribute('role') || ''), t = a.textContent.trim();
+    if (/backlink/.test(ty) || /^[↩︎↑^]+$/.test(t)) a.remove();
+    else if (/noteref/.test(ty) || (a.closest('sup') && /^\[?\d+\]?$/.test(t))) a.replaceWith(`[${t.replace(/\D/g, '')}]`);
+  });
+  const walk = (el, head) => {
+    for (const c of [...el.children]) {
+      const tag = c.tagName.toLowerCase();
+      if (['script', 'style', 'nav', 'svg', 'img', 'table'].includes(tag)) continue;
+      const isH = /^h[1-6]$/.test(tag), inHead = head || tag === 'hgroup' || (tag === 'header' && c.querySelector('h1,h2,h3'));
+      if (!isH && c.querySelector(BL)) { walk(c, inHead); continue; }
+      let t = squash(c.textContent); if (!t) continue;
+      if (tag === 'li' || c.closest('li')) { const li = c.closest('li'), k = [...li.parentElement.children].indexOf(li) + 1; if (/note/.test((li.id || '') + (li.getAttribute('epub:type') || '')) && !li.dataset.n) { t = `[${k}] ${t}`; li.dataset.n = 1; } }
+      out.push({ h: isH ? +tag[1] : inHead ? 9 : 0, t });
+    }
+  };
+  walk(root, false);
+  return out;
+}
+const SKIP_CH = /^(cover|title ?page|half ?title|imprint|colophon|uncopyright|copyright|contents|table of contents|list of illustrations|about the author|also by)/i;
+const H_STRONG = /^((chapter|part|book|section)\s+([ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty\S*)\b.*|(preface|introduction|prologue|epilogue|foreword|afterword|appendix|endnotes|dedication|author['’]s note)\b.*|[IVXLCDM]+\.?|\d{1,3}\.?)$/i;
+function mkChapter(heads, paras) { return { heads, title: heads.join('. ').slice(0, 140), text: paras.join('\n\n'), on: true }; }
+// HTML-блоки → розділи за заголовками; subhead (9) приєднується до попереднього заголовка
+function splitBlocks(bl) {
+  const lv = bl.filter(b => b.h && b.h < 9).map(b => b.h); const top = lv.length ? Math.min(...lv) : 0;
+  const many = lv.filter(x => x === top).length, cut = many > 1 || !lv.some(x => x > top) ? top : Math.min(...lv.filter(x => x > top));
+  const out = []; let heads = [], paras = [];
+  const push = () => { if (paras.length) out.push(mkChapter(heads, paras)); };
+  for (const b of bl) {
+    if (b.h && (b.h === 9 || b.h <= cut)) { if (paras.length) { push(); heads = []; paras = []; } if (heads.length < 4) heads.push(b.t); }
+    else paras.push(b.t);
+  }
+  push(); return out;
+}
+// суцільний текст → розділи за типовими заголовками
+function splitText(text) {
+  const ps = text.replace(/\r\n?/g, '\n').split(/\n\s*\n+/).map(p => p.trim()).filter(Boolean);
+  const out = []; let heads = [], paras = [], num = 0;
+  const push = () => { if (paras.length) out.push(mkChapter(heads, paras)); };
+  for (let i = 0; i < ps.length; i++) {
+    const t = squash(ps[i]); let strong = t.length < 90 && H_STRONG.test(t) && !/[,;]$/.test(t);
+    if (strong && /^\d{1,3}\.?$/.test(t)) { if (parseInt(t) === num + 1) num++; else strong = false; }
+    if (strong && /^(preface|introduction|prologue|epilogue|foreword|afterword|appendix|endnotes|dedication)/i.test(t) && (t.length > 60 || /[.!?]$/.test(t))) strong = false;
+    if (strong) {
+      if (paras.length) { push(); paras = []; heads = []; }
+      if (heads.length < 4) heads.push(t);
+      const n = squash(ps[i + 1] || '');
+      if (/^((chapter|part|book|section)\s+\S+|[IVXLCDM]+|\d+)\.?$/i.test(t) && n && n.length < 90 && !/[.,;!?:]$/.test(n) && !/^[a-z“"]/.test(n) && !H_STRONG.test(n) && ps[i + 2]) { heads.push(n); i++; }
+    } else paras.push(ps[i]);
+  }
+  push();
+  return out;
+}
+async function parseFile(file) {
   const name = file.name.toLowerCase();
-  if (name.endsWith('.txt') || name.endsWith('.md')) return await file.text();
+  if (name.endsWith('.txt') || name.endsWith('.md')) { const text = await file.text(); return { text }; }
   if (name.endsWith('.docx')) {
     if (!window.mammoth) await loadScript('https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js');
-    const r = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
-    return r.value;
+    const r = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    const bl = blocksOf(new DOMParser().parseFromString(r.value, 'text/html').body), text = bl.map(b => b.t).join('\n\n');
+    return bl.filter(b => b.h).length > 1 ? { text, chapters: splitBlocks(bl) } : { text };
   }
-  if (name.endsWith('.pdf')) {
-    if (!window.pdfjsLib) await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
-    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-    let out = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const c = await (await pdf.getPage(i)).getTextContent();
-      let page = '', lastY = null;
-      for (const it of c.items) {
-        const y = it.transform[5];
-        if (lastY !== null && Math.abs(y - lastY) > 2) page += (Math.abs(y - lastY) > 18 ? '\n\n' : '\n');
-        page += it.str; lastY = y;
-      }
-      out.push(page);
+  if (name.endsWith('.epub')) {
+    if (!window.JSZip) await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+    const z = await JSZip.loadAsync(await file.arrayBuffer()), xml = async p => new DOMParser().parseFromString(await z.file(p).async('string'), 'application/xml');
+    const opfPath = (await xml('META-INF/container.xml')).querySelector('rootfile').getAttribute('full-path'), base = opfPath.replace(/[^/]*$/, ''), opf = await xml(opfPath);
+    const items = new Map([...opf.getElementsByTagName('*')].filter(e => e.localName === 'item').map(e => [e.getAttribute('id'), e]));
+    const meta = n => squash([...opf.getElementsByTagName('*')].find(e => e.localName === n && /elements/.test(e.namespaceURI || ''))?.textContent);
+    let chapters = [];
+    for (const r of [...opf.getElementsByTagName('*')].filter(e => e.localName === 'itemref')) {
+      const it = items.get(r.getAttribute('idref')); if (!it || !/html/.test(it.getAttribute('media-type') || '')) continue;
+      const path = (base + decodeURIComponent(it.getAttribute('href'))).split('/').reduce((a, x) => (x === '..' ? a.pop() : x !== '.' && a.push(x), a), []).join('/');
+      const f = z.file(path); if (!f) continue;
+      const doc = new DOMParser().parseFromString((await f.async('string')).replace(/<(title|script|a|i|b|em|span|p|div)\b([^>]*)\/>/g, '<$1$2></$1>'), 'text/html');
+      const nm = path.split('/').pop().replace(/\.\w+$/, '').replace(/[-_]/g, ' '), cs = splitBlocks(blocksOf(doc.body));
+      cs.forEach(c => { if (!c.title) c.title = squash(doc.title) || nm; if (SKIP_CH.test(nm) || SKIP_CH.test(c.title) || /licen[sc]e/i.test(c.title)) c.on = false; });
+      // файл без заголовка, що продовжує попередній розділ
+      if (cs.length && !cs[0].heads.length && chapters.length && /split|part\d/i.test(path) && cs[0].on) { chapters[chapters.length - 1].text += '\n\n' + cs.shift().text; }
+      chapters.push(...cs);
     }
-    return out.join('\n\n');
+    return { chapters, title: meta('title'), author: meta('creator') };
   }
-  throw new Error('Підтримуються TXT, DOCX, PDF');
+  if (name.endsWith('.pdf')) return { text: await readPdf(file) };
+  throw new Error('Підтримуються EPUB, DOCX, TXT, PDF');
 }
+async function readPdf(file) {
+  if (!window.pdfjsLib) await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise, pages = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const c = await (await pdf.getPage(i)).getTextContent(), lines = [];
+    for (const it of c.items) {
+      if (!it.str) continue; const x = it.transform[4], y = it.transform[5], L = lines[lines.length - 1];
+      if (L && Math.abs(L.y - y) <= Math.max(2, it.height * .45)) L.t += it.str; else if (it.str.trim()) lines.push({ x, y, t: it.str });
+    }
+    pages.push(lines.map(l => ({ ...l, t: l.t.replace(/\s+/g, ' ').trim() })).filter(l => l.t));
+  }
+  // колонтитули: однаковий перший чи останній рядок на багатьох сторінках; номери сторінок
+  const key = t => t.replace(/\d+/g, '#').toLowerCase(), cnt = {};
+  pages.forEach(p => new Set([p[0], p[p.length - 1]].filter(Boolean).map(l => key(l.t))).forEach(k => cnt[k] = (cnt[k] || 0) + 1));
+  const run = l => l && (/^[\divxlc]{1,5}$/i.test(l.t) && !/^[IVXLC]+$/.test(l.t) || cnt[key(l.t)] > Math.max(3, pages.length * .25));
+  pages.forEach(p => { if (run(p[0])) p.shift(); if (run(p[p.length - 1])) p.pop(); });
+  const med = a => { a = a.filter(isFinite).sort((x, y) => x - y); return a[a.length >> 1] || 0; };
+  const gap = med(pages.flatMap(p => p.slice(1).map((l, k) => p[k].y - l.y).filter(g => g > 0)));
+  let paras = [], indents = 0, total = 0;
+  const lefts = pages.map(p => { const c = {}; p.forEach(l => { const k = Math.round(l.x); c[k] = (c[k] || 0) + 1; }); return +(Object.entries(c).sort((a, b) => b[1] - a[1])[0] || [0])[0]; });
+  pages.forEach((p, i) => p.forEach(l => { total++; const d = l.x - lefts[i]; if (d > 5 && d < 45) indents++; }));
+  const useInd = indents > total * .02;
+  pages.forEach((p, i) => p.forEach((l, k) => {
+    const d = l.x - lefts[i], ind = useInd && d > 5 && d < 45, prev = p[k - 1], last = paras[paras.length - 1];
+    const g = prev ? prev.y - l.y : 0, centred = d >= 45;
+    let nw = !last || (prev ? g > gap * 1.45 || g < 0 || ind || centred : ind || centred || (!useInd && /[.!?…”"’:]$/.test(last)) || /^[IVXLC]+\.?$/.test(l.t));
+    if (nw) paras.push(l.t); else paras[paras.length - 1] = /[A-Za-z]-$/.test(last) ? last + '\n' + l.t : last + ' ' + l.t;
+  }));
+  return paras.join('\n\n');
+}
+
 
 // ───────── рендер ─────────
 function render() {
@@ -220,34 +344,78 @@ function render() {
   renderSide(); renderMain();
 }
 
+// ───────── баланс Anthropic (розрахунковий) ─────────
+const BILLING = 'https://platform.claude.com/settings/billing';
+const STAGE = {locked:'ще не почато', translating:'перекладається', proof:'чекає твоєї вичитки', learning:'вчуся на правках', lessons:'підтвердь правила', approved:'затверджено'};
+function creditHint(need) { const c = S.credit; if (!c || c.left == null) return ''; return c.left < need ? ` · <span class="chk">на рахунку ≈${fmt$(Math.max(0, c.left))}, може не вистачити</span>` : ` · на рахунку ≈${fmt$(c.left)}`; }
+function creditReach() { // на скільки вистачить
+  const c = S.credit; if (!c || c.left == null) return '';
+  const left = Math.max(0, c.left), b = S.book && S.view !== 'newbook' ? S.book : null;
+  if (b && b.approved) { const q = b.chapters.filter(x => x.stage === 'locked'); let s = left, n = 0; for (const x of q) { if (s < x.est) break; s -= x.est; n++; } return n >= q.length ? 'вистачить до кінця книги' : `вистачить на ~${n} розд. з ${q.length}`; }
+  return `вистачить на ~${Math.round(left / .5) * 1000} слів`;
+}
+function creditBox() {
+  const c = S.credit; if (!c) return '';
+  if (c.left == null) return `<button class="credit" id="credit">Баланс Anthropic не вказано<br><span class="sub">Впиши суму з Console, далі рахуватиму сам</span></button>`;
+  const cls = c.left < .6 ? 'none' : c.left < 2 ? 'low' : '';
+  return `<button class="credit ${cls}" id="credit"><b>≈ ${fmt$(Math.max(0, c.left))}</b> на рахунку<br><span class="sub">${creditReach()}</span></button>`;
+}
+function creditDialog() {
+  const d = document.createElement('dialog'), c = S.credit || {};
+  d.innerHTML = `<h2>Баланс Anthropic</h2><p class="sub">Anthropic не віддає залишок через API, тому це розрахунок: сума, яку ти вписав, мінус витрати перекладача й планера. Мурлі та інші програми з тим самим рахунком сюди не входять, тож іноді звіряй число з <a href="${BILLING}" target="_blank" rel="noopener">Console → Billing</a>.</p>
+    ${c.left != null ? `<p>Зараз ≈ <b>${fmt$(c.left)}</b>. Витрачено від останнього звіряння: ${fmt$(c.spent)}.</p>` : ''}
+    <label>Точний залишок з Console, $</label><div class="bar" style="flex-wrap:nowrap"><input type="text" id="cset" inputmode="decimal" placeholder="18.40"><button class="btn primary" id="cs">Записати</button></div>
+    <label>Або: щойно поповнив на, $</label><div class="bar" style="flex-wrap:nowrap"><input type="text" id="cadd" inputmode="decimal" placeholder="20"><button class="btn" id="ca">Додати</button></div><div id="cerr"></div>
+    <div class="bar" style="margin-top:14px"><span class="spacer"></span><button class="btn ghost" id="cx">Закрити</button></div>`;
+  document.body.appendChild(d); d.showModal(); d.onclose = () => d.remove();
+  const go = add => async () => { try { S.credit = await api('credit_set', { usd: $(add ? '#cadd' : '#cset', d).value, add }); d.close(); render(); } catch (e) { $('#cerr', d).innerHTML = `<div class="err">${esc(e.message)}</div>`; } };
+  $('#cs', d).onclick = go(false); $('#ca', d).onclick = go(true); $('#cx', d).onclick = () => d.close();
+}
+// робота стала через гроші: пояснення + «Продовжити» з того самого кроку
+function creditStopCard(msg, done) {
+  return `<div class="stop"><h2>Робота на паузі: бракує коштів</h2><p>${esc(msg || '')}</p><p class="sub">Зроблено: ${done}. Усе збережено.</p>
+    <div class="bar"><a class="btn" href="${BILLING}" target="_blank" rel="noopener">Поповнити в Console</a></div>
+    <label>На скільки поповнив, $ (якщо лишити порожнім, робота продовжиться, але лічильник балансу вимкнеться, доки не впишеш суму)</label>
+    <div class="bar" style="flex-wrap:nowrap"><input type="text" id="topup" inputmode="decimal" placeholder="20" style="max-width:140px"><button class="btn primary" id="contPay">Я поповнив, продовжити</button></div></div>`;
+}
+function wireCredit(el, run, after) {
+  const b = $('#contPay', el); if (!b) return;
+  b.onclick = async () => { const v = $('#topup', el).value.trim(); b.disabled = true; b.textContent = 'Продовжую…'; try { S.credit = await api('credit_set', v ? { usd: v, add: true } : { clear: true }); await run(); } catch (e) { alert(e.message); } await after(); };
+}
+
 function renderSide() {
   const el = $('#side'); if (!el) return;
-  el.innerHTML = `<div class="brand">Художній перекладач<small>EN → UK · Claude</small></div>
-    <div style="margin-top:14px"><button class="btn primary" style="width:100%" id="new">+ Новий переклад</button></div>
-    <div class="list">${S.list.map(p => `<div class="item ${S.cur?.id === p.id ? 'active' : ''}" data-id="${p.id}">
-      <b>${esc(p.title)}</b>
-      <span><span class="chip ${p.status}">${STATUS[p.status] || p.status}</span> ${p.ndone}/${p.nseg} · ${p.words} сл. · ${fmt$(p.cost_usd)}</span></div>`).join('') || '<p class="sub" style="padding:8px">Ще немає перекладів</p>'}</div>`;
-  $('#new').onclick = () => { S.view = 'new'; S.cur = null; stopPoll(); closeSide(); render(); };
-  el.querySelectorAll('.item').forEach(x => x.onclick = () => { closeSide(); openProject(x.dataset.id); });
+  const item = (p, on, chip, info, a) => `<div class="item ${on ? 'active' : ''}" data-${a}="${p.id}"><b>${esc(p.title)}</b><span>${chip} ${info}</span></div>`;
+  el.innerHTML = `<div class="brand">Художній перекладач<small>EN → UK · Claude</small></div>${creditBox()}
+    <div class="bar" style="margin-top:12px;flex-wrap:nowrap"><button class="btn primary" style="flex:1" id="newb">+ Книга</button><button class="btn" style="flex:1" id="new">+ Уривок</button></div>
+    ${S.books.length ? `<div class="grp">Книги</div><div class="list" style="margin-top:0">${S.books.map(b => { const st = b.nocredit ? 'no_credit' : b.running ? 'running' : b.status; return item(b, S.book?.id === b.id || S.cur?.book_id === b.id, `<span class="chip ${st}">${STATUS[st] || st}</span>`, `${b.ndone}/${b.nch} розд. · ${fmt$(b.cost_usd)}`, 'book'); }).join('')}</div>` : ''}
+    <div class="grp">Уривки</div><div class="list" style="margin-top:0">${S.list.map(p => item(p, S.cur?.id === p.id, `<span class="chip ${p.status}">${STATUS[p.status] || p.status}</span>`, `${p.ndone}/${p.nseg} · ${p.words} сл. · ${fmt$(p.cost_usd)} · ${(p.model || '').replace('claude-', '').replace(/-(\d)-(\d)$/, ' $1.$2')}`, 'id')).join('') || '<p class="sub" style="padding:8px">Ще немає перекладів</p>'}</div>`;
+  const go = v => () => { S.view = v; S.cur = null; S.book = null; stopPoll(); closeSide(); render(); };
+  $('#new').onclick = go('new'); $('#newb').onclick = go('newbook'); const cr = $('#credit'); if (cr) cr.onclick = creditDialog;
+  el.querySelectorAll('[data-id]').forEach(x => x.onclick = () => { closeSide(); openProject(x.dataset.id); });
+  el.querySelectorAll('[data-book]').forEach(x => x.onclick = () => { closeSide(); openBook(x.dataset.book); });
 }
+
 const closeSide = () => $('#side')?.classList.remove('open');
 const menuBtn = () => `<button class="btn ghost sm menu-btn" onclick="document.getElementById('side').classList.add('open')">☰ Список</button>`;
 
 function renderMain() {
   const el = $('#main'); if (!el) return;
+  if (S.view === 'newbook') return renderNewBook(el);
+  if (S.view === 'book' && S.book) return renderBook(el);
   if (S.view === 'new' || (!S.cur && !S.list.length)) return renderNew(el);
   if (!S.cur) { el.innerHTML = `${menuBtn()}<div class="card"><h2>Обери переклад зліва або створи новий</h2></div>`; return; }
   renderProject(el);
 }
 
 function renderNew(el) {
-  el.innerHTML = `${menuBtn()}<h1>Новий переклад</h1><p class="sub">Спочатку модель читає весь текст і складає перекладацький паспорт: ідіостиль автора, настрій, персонажі, імена, реалії епохи, образність і стратегію. Потім перекладає фрагмент за фрагментом з урахуванням усього тексту, а редактор перевіряє точність, стиль і норми української мови.</p>
+  el.innerHTML = `${menuBtn()}<h1>Новий уривок</h1><p class="sub">Спочатку модель читає весь текст і складає перекладацький паспорт: ідіостиль автора, настрій, персонажі, імена, реалії епохи, образність і стратегію. Потім перекладає фрагмент за фрагментом з урахуванням усього тексту, а редактор перевіряє точність, стиль і норми української мови.</p>
   <div class="card">
     <div class="row"><div><label>Назва твору</label><input type="text" id="title" placeholder="The Gift of the Magi"></div>
     <div><label>Автор</label><input type="text" id="author" placeholder="O. Henry"></div></div>
     <label>Текст англійською (вставити або завантажити файл)</label>
     <textarea id="src" placeholder="Встав сюди уривок або весь твір…"></textarea>
-    <div class="bar" style="margin-top:8px"><label class="btn sm" style="margin:0">Завантажити TXT / DOCX / PDF<input type="file" id="file" accept=".txt,.md,.docx,.pdf" hidden></label><span class="sub" id="wc">0 слів</span></div>
+    <div class="bar" style="margin-top:8px"><label class="btn sm" style="margin:0">Завантажити EPUB / DOCX / TXT / PDF<input type="file" id="file" accept=".txt,.md,.docx,.pdf,.epub" hidden></label><span class="sub" id="wc">0 слів</span></div>
     <label>Побажання до перекладу (необов'язково)</label>
     <input type="text" id="notes" placeholder="напр.: для дитячого видання; зберегти «містер/місіс»; ім'я Della → Делла">
     <div class="row3">
@@ -260,6 +428,7 @@ function renderNew(el) {
     </div>
     <div class="check"><input type="checkbox" id="fnotes" checked><span>Додавати примітки перекладача (виноски) там, де без пояснення історико-культурного контексту, реалії чи терміна не обійтися</span></div>
     <div class="check"><input type="checkbox" id="web" checked><span>Перевіряти історичні факти й реалії в інтернеті під час аналізу (≈$0.01 за пошук)</span></div>
+    <div class="check"><input type="checkbox" id="pol" checked><span>Читання без оригіналу: окремий прохід, що ловить фрази, які «звучать як переклад»</span></div>
     <div class="est" id="est"></div>
     <div id="nerr"></div>
     <div class="bar" style="margin-top:14px"><button class="btn primary" id="start">Почати</button></div>
@@ -268,7 +437,7 @@ function renderNew(el) {
     const w = words($('#src').value); $('#wc').textContent = w + ' слів';
     if (w < 20) { $('#est').textContent = ''; return; }
     const e = estimate(w, $('#model').value, $('#web').checked);
-    $('#est').innerHTML = `Оцінка: <b>${fmt$(e.lo)}–${fmt$(e.hi)}</b> · ${e.nseg} фрагм. · ≈${e.minutes} хв роботи на сервері (можна закрити вкладку)`;
+    $('#est').innerHTML = `Оцінка: <b>${fmt$(e.lo)}–${fmt$(e.hi)}</b> · ${e.nseg} фрагм. · ≈${e.minutes} хв роботи на сервері (можна закрити вкладку)${creditHint(e.hi)}`;
   };
   $('#src').oninput = upd; $('#model').onchange = upd; $('#web').onchange = upd;
   $('#file').onchange = async e => {
@@ -280,7 +449,7 @@ function renderNew(el) {
     const b = $('#start'); b.disabled = true; b.textContent = 'Створюю…';
     try {
       const r = await api('create', { title: $('#title').value, author: $('#author').value, notes_for_ai: $('#notes').value, source: $('#src').value,
-        model: $('#model').value, effort: $('#effort').value, pause_after_analysis: $('#pause').checked, web_research: $('#web').checked, footnotes: $('#fnotes').checked });
+        model: $('#model').value, effort: $('#effort').value, pause_after_analysis: $('#pause').checked, web_research: $('#web').checked, footnotes: $('#fnotes').checked, polish: $('#pol').checked });
       S.view = 'project'; await refreshList(); openProject(r.id);
     } catch (e) { $('#nerr').innerHTML = `<div class="err">${esc(e.message)}</div>`; b.disabled = false; b.textContent = 'Почати'; }
   };
@@ -309,9 +478,10 @@ const allFinal = p => (p.segments || []).length && p.segments.every(s => s.final
 function renderProject(el) {
   const p = S.cur, segs = p.segments || [];
   const activeRev = (p.revisions || []).find(r => r.status === 'running');
-  const baseSteps = 3 + segs.length * 2;
+  const isCh = !!p.book_id;
+  const baseSteps = (isCh ? 0 : 3) + segs.length * (p.polish ? 3 : 2);
   let totalSteps = baseSteps;
-  let doneSteps = (p.analysis_parts || []).filter(Boolean).length + segs.reduce((a, s) => a + (s.draft ? 1 : 0) + (s.final ? 1 : 0), 0);
+  let doneSteps = (p.analysis_parts || []).filter(Boolean).length + segs.reduce((a, s) => a + (s.draft ? 1 : 0) + (s.final ? 1 : 0) + (p.polish && s.final && (s.pol || s.user) ? 1 : 0), 0);
   if (activeRev) {
     totalSteps = segs.length;
     doneSteps = activeRev.phase === 'apply' ? segs.filter(s => (s.rev || 0) >= activeRev.n).length
@@ -322,26 +492,30 @@ function renderProject(el) {
   const doubts = segs.reduce((a, s) => a + (s.notes || []).filter(n => n.doubt).length, 0);
   const nfn = segs.reduce((a, s) => a + (s.fn || []).length, 0);
   el.innerHTML = `${menuBtn()}
-  <div class="bar"><div><h1>${esc(p.title)}</h1><div class="sub">${esc(p.author || '')} · ${MODELS[p.model]?.name.split(' —')[0] || p.model} · effort ${p.effort} · ${segs.reduce((a, s) => a + words(s.src.join(' ')), 0)} слів · ${segs.length} фрагм. · витрачено <b>${fmt$(p.cost_usd)}</b></div></div></div>
+  ${isCh ? `<button class="btn ghost sm" id="toBook">← До книги</button>` : ''}
+  ${p.status === 'no_credit' ? creditStopCard(p.error, `${doneSteps} з ${totalSteps} кроків`) : ''}${isCh ? chapterCard(p) : ''}
+  <div class="bar"><div><h1>${isCh ? `${p.ord + 1}. ` : ''}${esc(p.title)}</h1><div class="sub">${esc(p.author || '')} · ${MODELS[p.model]?.name.split(' —')[0] || p.model} · effort ${p.effort} · ${segs.reduce((a, s) => a + words(s.src.join(' ')), 0)} слів · ${segs.length} фрагм. · витрачено <b>${fmt$(p.cost_usd)}</b></div></div></div>
   <div class="card">
-    <div class="bar"><span class="chip ${p.status}">${STATUS[p.status] || p.status}</span><span class="sub">${esc(running ? (p.step || 'у черзі…') : '')}</span><span class="spacer"></span>
+    <div class="bar"><span class="chip ${isCh && p.status === 'done' ? p.stage : p.status}">${isCh && p.status === 'done' ? STAGE[p.stage] : STATUS[p.status] || p.status}</span><span class="sub">${esc(running ? (p.step || 'у черзі…') : '')}</span><span class="spacer"></span>
       ${running ? `<button class="btn sm" id="stop">Пауза</button>` : ''}
       ${['paused', 'error', 'new'].includes(p.status) ? `<button class="btn sm primary" id="resume">Продовжити</button>` : ''}
       ${p.status === 'waiting_approval' ? `<button class="btn sm primary" id="approve">Затвердити паспорт і перекладати</button>` : ''}
       ${p.status === 'done' || p.status === 'paused' ? exportMenu() : ''}
     </div>
     <div class="progress"><i style="width:${pct}%"></i></div><div class="sub">${activeRev ? `Доредагування, раунд ${activeRev.n}: ` : ''}${doneSteps} з ${totalSteps} ${activeRev ? 'фрагментів' : 'кроків'}${doubts ? ` · <b>${doubts}</b> сумнівних місць позначено` : ''}${nfn ? ` · приміток перекладача: <b>${nfn}</b>` : ''}</div>
-    ${p.error ? `<div class="err">${esc(p.error)}</div>` : ''}
+    ${p.error && p.status !== 'no_credit' ? `<div class="err">${esc(p.error)}</div>` : ''}
     ${p.status === 'waiting_revision' ? `<p class="hint">План правок готовий. Відкрий вкладку «Доредагування», перевір розуміння й правки, виправ що треба і затверди.</p>` : ''}
     ${p.status === 'waiting_approval' ? `<p class="hint">Переглянь вкладку «Паспорт тексту»: виправ імена, реалії чи стратегію, якщо треба (кнопка «Редагувати»), і натисни «Затвердити». Переклад піде строго за ним.</p>` : ''}
     ${running && p.progress ? `<div class="live">${esc(p.progress.slice(-1500))}</div>` : ''}
   </div>
-  <div class="tabs">${[['bi', 'Двомовний'], ['read', 'Читати переклад'], ['revise', 'Доредагування'], ['analysis', 'Паспорт тексту'], ['log', 'Журнал і вартість'], ['src', 'Оригінал']].map(([k, t]) => `<div class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</div>`).join('')}</div>
+  <div class="tabs">${[['bi', 'Двомовний'], ['read', 'Читати переклад'], ['revise', 'Доредагування'], ['analysis', isCh ? 'Картка розділу' : 'Паспорт тексту'], ['versions', 'Версії'], ['log', 'Журнал і вартість'], ['src', 'Оригінал']].map(([k, t]) => `<div class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</div>`).join('')}</div>
   <div id="tabc"></div>
   <div class="bar" style="margin-top:28px"><span class="spacer"></span>
-    <button class="btn sm ghost" id="redoA">Повторити аналіз і переклад з нуля</button>
+    ${isCh ? '' : '<button class="btn sm ghost" id="redoA">Повторити аналіз і переклад з нуля</button>'}
     <button class="btn sm ghost" id="redoT">Перекласти заново (той самий паспорт)</button>
-    <button class="btn sm ghost danger" id="del">Видалити</button></div>`;
+    ${isCh ? '' : '<button class="btn sm ghost danger" id="del">Видалити</button>'}</div>`;
+  wireCredit(el, () => api('run', { id: p.id, resume: true }), reload);
+  if (isCh) wireChapter(el, p);
   el.querySelectorAll('.tab').forEach(t => t.onclick = () => { S.tab = t.dataset.t; lsSet('lt_tab', S.tab); renderProject(el); });
   const act = (id, fn) => { const b = $('#' + id); if (b) b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { alert(e.message); } await reload(); }; };
   act('stop', () => api('stop', { id: p.id }));
@@ -349,7 +523,7 @@ function renderProject(el) {
   act('approve', () => api('approve', { id: p.id }));
   act('redoA', () => confirm('Видалити паспорт і весь переклад (разом з усіма доредагуваннями) та почати спочатку?') && api('redo', { id: p.id, what: 'analysis' }));
   act('redoT', () => confirm('Видалити переклад (разом з усіма доредагуваннями) і перекласти заново за поточним паспортом?') && api('redo', { id: p.id, what: 'translation' }));
-  const del = $('#del'); del.onclick = async () => { if (!confirm('Видалити цей переклад назавжди?')) return; await api('delete', { id: p.id }); S.cur = null; stopPoll(); await refreshList(); render(); };
+  const del = $('#del'); if (del) del.onclick = async () => { if (!confirm('Видалити цей переклад назавжди?')) return; await api('delete', { id: p.id }); S.cur = null; stopPoll(); await refreshList(); render(); };
   wireExport();
   renderTab();
 }
@@ -500,6 +674,8 @@ function renderRevise(el) {
 function renderTab() {
   const el = $('#tabc'), p = S.cur, segs = p.segments || [];
   if (S.tab === 'revise') return renderRevise(el);
+  if (S.tab === 'versions') return renderVersions(el, p);
+  if (S.tab === 'analysis' && p.book_id) { el.innerHTML = `<div class="card"><p>${esc(p.brief || '')}</p><div class="md">${marked.parse(p.card || '')}</div></div>`; return; }
   if (S.tab === 'analysis') {
     if (!p.analysis && !(p.analysis_parts || []).length) { el.innerHTML = `<div class="card sub">Аналіз ще не готовий.</div>`; return; }
     const md = p.analysis || (p.analysis_parts || []).join('\n\n---\n\n');
@@ -533,6 +709,7 @@ function renderTab() {
   S._g = globalize(segs);
   el.innerHTML = `<div class="card" style="padding-top:6px"><div class="bi">${segs.map((s, i) => segHtml(s, i)).join('')}</div></div>`;
   el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => segAction(b.dataset.act, +b.dataset.i));
+  wireParas(el);
 }
 
 function segHtml(s, i) {
@@ -557,9 +734,10 @@ function segHtml(s, i) {
     const pn = notes.filter(n => +n.p === k + 1);
     const raw = gt ? (gt[k] || '') : '';
     const uk = t ? (S.showDraft[i] && s.final ? supify(diffHtml(s.draft[k] || '', textOf(s)[k] || '')) : supify(esc(raw))) : '<span class="sub">…</span>';
+    const pc = s.user ? [] : (s.checks || []).filter(c => +c.p === k + 1);
     const pf = [...raw.matchAll(FN_RE)].map(m => +m[1]).filter(id => fm.has(id));
-    return `<div class="en">${esc(en)}</div><div class="uk ${pn.some(n => n.doubt) ? 'hasdoubt' : ''}${S.showDraft[i] ? ' diff' : ''}">${uk}</div>
-      ${pn.length || pf.length ? `<div class="notes">${pf.map(id => `<div class="note fnote"><span class="t">примітка перекладача ${id}</span>${esc(fm.get(id))}</div>`).join('')}${pn.map(n => `<div class="note ${n.doubt ? 'doubt' : ''}"><span class="t">${esc(n.type || '')}${n.doubt ? ' · перевір' : ''}</span><b>${esc(n.src || '')}</b> → ${esc(n.uk || '')} <span class="sub">· ${esc(n.strategy || '')}</span><div>${esc(n.comment || '')}</div></div>`).join('')}</div>` : ''}`;
+    return `<div class="en">${esc(en)}</div><div class="uk ${pn.some(n => n.doubt) ? 'hasdoubt' : ''}${S.showDraft[i] ? ' diff' : ''}" ${t && !busy && !S.showDraft[i] ? `data-ed="${i}.${k}" title="Натисни, щоб виправити"` : ''}>${uk}</div>
+      ${pn.length || pf.length || pc.length ? `<div class="notes">${pc.map(c => `<div class="note"><span class="t chk">перевірка · ${esc(c.kind)}</span>${esc(c.text)}</div>`).join('')}${pf.map(id => `<div class="note fnote"><span class="t">примітка перекладача ${id}</span>${esc(fm.get(id))}</div>`).join('')}${pn.map(n => `<div class="note ${n.doubt ? 'doubt' : ''}"><span class="t">${esc(n.type || '')}${n.doubt ? ' · перевір' : ''}</span><b>${esc(n.src || '')}</b> → ${esc(n.uk || '')} <span class="sub">· ${esc(n.strategy || '')}</span><div>${esc(n.comment || '')}</div></div>`).join('')}</div>` : ''}`;
   }).join('');
   const ch = (s.changes || []).length ? `<div class="notes"><div class="note"><span class="t">зміни в раунді ${s.rev}</span>${s.changes.map(esc).join('; ')}</div></div>` : '';
   return head + rows + ch;
@@ -602,6 +780,282 @@ async function segAction(a, i) {
     if (a === 'retrans') { if (!confirm('Перекласти цей фрагмент заново?')) return; await api('redo', { id: p.id, what: 'segment', index: i }); return reload(); }
   } catch (e) { alert(e.message); }
 }
+
+// ═════════ РЕЖИМ «КНИГА» ═════════
+function renderNewBook(el) {
+  const N = S.nb = S.nb || { chapters: null };
+  el.innerHTML = `${menuBtn()}<h1>Нова книга</h1><p class="sub">Спершу ШІ прочитає всю книгу, складе паспорт і глосарій. Ти їх вичитаєш і затвердиш. Далі розділи перекладаються по одному: переклад, твоя вичитка, затвердження, наступний розділ уже з урахуванням твоїх правок.</p>
+  <div class="card"><label class="btn primary" style="display:inline-block;margin:0;color:#fff">Завантажити книгу: EPUB, DOCX, TXT, PDF<input type="file" id="bfile" accept=".epub,.docx,.txt,.md,.pdf" hidden></label>
+    <span class="sub" id="bst"> Найкраще EPUB: розділи й примітки розпізнаються точно.</span><div id="berr"></div></div>
+  ${N.chapters ? `<div class="card"><h2>Розділи: ${N.chapters.filter(c => c.on).length}</h2><p class="sub">Зніми позначку з того, що не перекладати. Назву можна виправити. «Приєднати» зливає розділ із попереднім.</p>
+    ${N.chapters.map((c, i) => `<div class="ch"><input type="checkbox" data-on="${i}" ${c.on ? 'checked' : ''} aria-label="Перекладати"><div><input type="text" data-tt="${i}" value="${esc(c.title)}"><div class="sub" style="margin-top:3px">${words(c.text)} слів · ${esc(squash(c.text).slice(0, 90))}…</div></div>${i ? `<button class="btn sm ghost" data-join="${i}">Приєднати</button>` : '<span></span>'}</div>`).join('')}</div>
+  <div class="card"><div class="row"><div><label>Назва книги</label><input type="text" id="bt" value="${esc(N.title || '')}"></div><div><label>Автор</label><input type="text" id="ba" value="${esc(N.author || '')}"></div></div>
+    <label>Побажання до перекладу всієї книги (необов'язково)</label><textarea id="bn" style="min-height:70px;font-family:var(--sans)" placeholder="напр.: перевернуті імена відтворювати українськими перевертнями; звертання «ваша честь»">${esc(N.notes || '')}</textarea>
+    <div class="row"><div><label>Модель (можна змінити пізніше)</label><select id="bm">${Object.entries(MODELS).map(([k, v]) => `<option value="${k}" ${N.model === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></div>
+    <div><label>Глибина міркувань</label><select id="be"><option value="high">high — рекомендовано</option><option value="medium">medium — дешевше</option><option value="xhigh">xhigh — ретельніше, дорожче</option></select></div></div>
+    <div class="check"><input type="checkbox" id="bb" ${N.batch ? 'checked' : ''}><span>Пакетна обробка: читання й редактура за пів ціни, але кожен етап може чекати до години</span></div>
+    <div class="check"><input type="checkbox" id="bf" checked><span>Примітки перекладача (виноски) там, де без них не обійтися</span></div>
+    <div class="check"><input type="checkbox" id="bw" checked><span>Звіряти історичні факти у вебпошуку</span></div>
+    <label>Ліміт витрат на книгу, $ (необов'язково: дійде до нього — стане на паузу)</label><input type="text" id="bl" inputmode="decimal" style="max-width:160px" value="${esc(N.limit || '')}">
+    <div class="est" id="best" style="font-size:15px;margin-top:14px"></div><div id="bferr"></div>
+    <div class="bar" style="margin-top:14px"><button class="btn primary" id="bgo">Створити книгу і почати читання</button></div></div>` : ''}`;
+  $('#bfile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return; $('#bst').textContent = ' Читаю файл…'; $('#berr').innerHTML = '';
+    try {
+      const r = await parseFile(f); let ch = r.chapters;
+      if (!ch || ch.length < 2) ch = splitText(r.text || ch.map(c => [...c.heads, c.text].join('\n\n')).join('\n\n'));
+      ch = ch.filter(c => words(c.text) > 3); ch.forEach((c, i) => { if (!c.title) c.title = 'Частина ' + (i + 1); if (SKIP_CH.test(c.title)) c.on = false; });
+      if (!ch.length) throw new Error('У файлі не знайдено тексту. Якщо це скан, спершу потрібне розпізнавання.');
+      S.nb = { ...N, chapters: ch, title: r.title || f.name.replace(/\.[^.]+$/, ''), author: r.author || '' }; renderNewBook(el);
+    } catch (er) { $('#bst').textContent = ''; $('#berr').innerHTML = `<div class="err">${esc(er.message)}</div>`; }
+  };
+  if (!N.chapters) return;
+  const keep = () => { N.title = $('#bt').value; N.author = $('#ba').value; N.notes = $('#bn').value; N.model = $('#bm').value; N.batch = $('#bb').checked; N.limit = $('#bl').value; };
+  const est = () => { keep(); const w = N.chapters.filter(c => c.on).reduce((a, c) => a + words(c.text), 0), e = bookEstimate(w, N.model, N.batch);
+    $('#best').innerHTML = `${w} слів · орієнтовно <b>${fmt$(e.total * .8)}–${fmt$(e.total * 1.25)}</b><br><span class="sub">читання, паспорт і глосарій ≈${fmt$(e.prep)} · переклад і редактура ≈${fmt$(e.chap)} · фінальна звірка ≈${fmt$(e.fin)}${creditHint(e.prep)}</span>`; };
+  el.querySelectorAll('[data-on]').forEach(x => x.onchange = () => { N.chapters[+x.dataset.on].on = x.checked; est(); });
+  el.querySelectorAll('[data-tt]').forEach(x => x.oninput = () => { N.chapters[+x.dataset.tt].title = x.value; });
+  el.querySelectorAll('[data-join]').forEach(x => x.onclick = () => { keep(); const i = +x.dataset.join, c = N.chapters[i], p = N.chapters[i - 1]; p.text += '\n\n' + [...c.heads, c.text].join('\n\n'); N.chapters.splice(i, 1); const y = scrollY; renderNewBook(el); scrollTo(0, y); });
+  ['bm', 'bb', 'bl'].forEach(k => $('#' + k).onchange = est); est();
+  $('#bgo').onclick = async () => {
+    keep(); const b = $('#bgo'); b.disabled = true; b.textContent = 'Створюю…';
+    try { const r = await api('book_create', { title: N.title, author: N.author, notes_for_ai: N.notes, model: N.model, effort: $('#be').value, batch: N.batch, footnotes: $('#bf').checked, web_research: $('#bw').checked, budget_usd: parseFloat(String(N.limit || '').replace(',', '.')) || null,
+        chapters: N.chapters.filter(c => c.on).map(c => ({ title: c.title, heads: c.heads, text: c.text })) }); S.nb = null; await refreshList(); openBook(r.id); }
+    catch (e) { $('#bferr').innerHTML = `<div class="err">${esc(e.message)}</div>`; b.disabled = false; b.textContent = 'Створити книгу і почати читання'; }
+  };
+}
+
+async function openBook(id, tab) {
+  S.view = 'book'; S.cur = null; S.audit = null; S.editing = null; S.editPara = null;
+  try { S.book = await api('book_get', { id }); } catch (e) { alert(e.message); return; }
+  S.btab = tab || (S.book.status === 'review' ? 'glossary' : 'chapters'); S.tf = 'open'; if (S.book.credit) S.credit = S.book.credit;
+  render(); scrollTo(0, 0); bookPoll();
+}
+const busyTyping = () => { const a = document.activeElement; return a && a.closest?.('#main') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/radio|checkbox/.test(a.type || ''); };
+async function reloadBook(force) {
+  if (!S.book || S.view !== 'book') return; const id = S.book.id;
+  try { const b = await api('book_get', { id }); if (S.view !== 'book' || S.book?.id !== id) return; const was = S.book.status; S.book = b; S.credit = b.credit || S.credit; if (was !== 'review' && b.status === 'review') S.btab = 'glossary'; } catch (e) { console.error(e); }
+  await refreshList(); if (!force && (busyTyping() || S.editPass)) { renderSide(); return bookPoll(); }
+  const y = scrollY; renderSide(); renderMain(); scrollTo(0, y); bookPoll();
+}
+function bookPoll() { stopPoll(); const b = S.book; if (S.view === 'book' && b && (b.status === 'running' || b.chapters.some(c => c.status === 'running'))) S.poll = setTimeout(reloadBook, 5000); }
+
+function bookForecast(b) {
+  const done = b.chapters.filter(c => ['proof', 'learning', 'lessons', 'approved'].includes(c.stage)), left = b.chapters.filter(c => c.stage === 'locked');
+  const spentCh = b.chapters.reduce((a, c) => a + Number(c.cost_usd || 0), 0), w = done.reduce((a, c) => a + c.words, 0), lw = left.reduce((a, c) => a + c.words, 0);
+  const rate = w > 1500 ? done.reduce((a, c) => a + Number(c.cost_usd || 0), 0) / w : null; // після перших розділів рахуємо за фактом
+  const cur = b.chapters.filter(c => c.stage === 'translating').reduce((a, c) => a + Math.max(0, c.est - c.cost_usd), 0), e = bookEstimate(b.words, b.model, b.batch);
+  const rest = (rate ? rate * lw : left.reduce((a, c) => a + c.est, 0)) + cur + (b.final ? 0 : e.fin) + (b.approved ? 0 : Math.max(0, e.prep - b.cost_usd));
+  return { spent: Number(b.cost_usd) + spentCh, rest, fact: !!rate };
+}
+const hm = s => s < 60 ? '0 хв' : `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ' год ' : ''}${Math.floor(s % 3600 / 60)} хв`;
+
+function renderBook(el) {
+  const b = S.book, C = b.chapters, f = bookForecast(b), ok = C.filter(c => c.stage === 'approved').length, open = b.terms.filter(t => t.status !== 'ok').length, sec = C.reduce((a, c) => a + (c.proof_sec || 0), 0);
+  const nc = b.status === 'no_credit' ? b : C.find(c => c.status === 'no_credit'), cur = C.find(c => ['translating', 'proof', 'learning', 'lessons'].includes(c.stage));
+  const prep = !b.approved, nTerm = b.terms.length, prepDone = C.filter(c => c.card).length + b.passport_parts.filter(Boolean).length * 3 + (nTerm ? b.terms.filter(t => t.variants.length).length / nTerm * 12 : 0), prepAll = C.length + 24;
+  const pct = prep ? prepDone / prepAll * 100 : ok / C.length * 100;
+  el.innerHTML = `${menuBtn()}${nc ? creditStopCard(nc.error, prep ? `${Math.round(pct)}% підготовки книги` : `${ok} з ${C.length} розділів затверджено`) : ''}
+  <h1>${esc(b.title)}</h1><div class="sub">${esc(b.author || '')} · ${b.words} слів · ${C.length} розд. · ${MODELS[b.model]?.name.split(' —')[0] || b.model}${b.batch ? ' · пакетна обробка' : ''}</div>
+  <div class="card" style="margin-top:12px"><div class="bar"><span class="chip ${b.status}">${STATUS[b.status] || b.status}</span><span class="sub">${esc(b.status === 'running' ? b.step || 'у черзі…' : cur ? `Розділ ${cur.ord + 1}: ${STAGE[cur.stage]}` : '')}</span><span class="spacer"></span>
+      ${b.status === 'running' ? '<button class="btn sm" id="bstop">Пауза</button>' : ''}${['paused', 'error'].includes(b.status) ? '<button class="btn sm primary" id="brun">Продовжити</button>' : ''}
+      ${b.status === 'active' && !cur && ok < C.length ? '<button class="btn sm primary" id="brun">Перекладати наступний розділ</button>' : ''}${cur && cur.stage !== 'translating' ? `<button class="btn sm primary" id="gocur">${cur.stage === 'proof' ? 'Вичитувати' : 'Відкрити'} розділ ${cur.ord + 1}</button>` : ''}</div>
+    <div class="progress"><i style="width:${pct}%"></i></div>
+    <div class="sub">${prep ? 'Підготовка: читання, паспорт, глосарій' : `Затверджено ${ok} з ${C.length} розділів`} · витрачено <b>${fmt$(f.spent)}</b> · лишилось ≈<b>${fmt$(f.rest)}</b>${f.fact ? ' (за фактом твоїх розділів)' : ''}${b.budget_usd ? ` · ліміт ${fmt$(b.budget_usd)}` : ''}${sec > 59 ? ` · вичитка ${hm(sec)}` : ''}</div>
+    ${b.error && b.status !== 'no_credit' ? `<div class="err">${esc(b.error)}</div>` : ''}${b.status === 'running' && b.progress ? `<div class="live">${esc(b.progress.slice(-900))}</div>` : ''}
+    ${b.status === 'review' ? `<p class="hint">Вичитай паспорт і пройди глосарій. Переклад почнеться лише після кнопки «Затвердити глосарій».</p>` : ''}</div>
+  <div class="tabs">${[['chapters', 'Розділи'], ['passport', 'Паспорт книги'], ['glossary', `Глосарій${open && nTerm ? ` (${open})` : ''}`], ['rules', `Пам'ять правок${b.rules.length ? ` (${b.rules.length})` : ''}`], ['final', 'Фінальна звірка'], ['set', 'Налаштування'], ['blog', 'Журнал']].map(([k, t]) => `<div class="tab ${S.btab === k ? 'on' : ''}" data-t="${k}">${t}</div>`).join('')}</div><div id="tabc"></div>`;
+  el.querySelectorAll('.tab').forEach(t => t.onclick = () => { S.btab = t.dataset.t; S.editPass = false; renderBook(el); });
+  const act = (id, fn) => { const x = $('#' + id); if (x) x.onclick = async () => { x.disabled = true; try { await fn(); } catch (e) { alert(e.message); } await reloadBook(true); }; };
+  act('bstop', () => api('book_stop', { id: b.id })); act('brun', () => api('book_run', { id: b.id }));
+  const g = $('#gocur'); if (g) g.onclick = () => openProject(cur.id);
+  wireCredit(el, () => nc && nc !== b ? api('run', { id: nc.id, resume: true }) : api('book_run', { id: b.id, force: true }), () => reloadBook(true));
+  if (nc && S.ncSeen !== nc.id + nc.error) { S.ncSeen = nc.id + nc.error; setTimeout(() => scrollTo(0, 0)); }
+  const t = $('#tabc'); ({ chapters: tabChapters, passport: tabPassport, glossary: tabGlossary, rules: tabRules, final: tabFinal, set: tabSet, blog: tabBlog })[S.btab](t, b);
+}
+
+function tabChapters(el, b) {
+  el.innerHTML = `<div class="card">${b.chapters.map(c => { const op = c.stage !== 'locked', tot = c.nseg * 3, d = c.ndraft + c.nfinal + c.npol;
+    return `<div class="ch ${op ? 'open' : ''}" ${op ? `data-ch="${c.id}"` : ''}><span class="n">${c.ord + 1}</span><div><b>${esc(c.title)}</b><div class="sub">${c.words} слів${c.stage === 'translating' ? ` · ${esc(c.status === 'running' ? c.step || 'у черзі' : STATUS[c.status])} · ${Math.round(d / tot * 100)}%` : c.brief ? ` · ${esc(c.brief)}` : ''}</div></div>
+    <div style="text-align:right"><span class="chip ${c.status === 'no_credit' ? 'no_credit' : c.stage}">${c.status === 'no_credit' ? STATUS.no_credit : c.status === 'error' ? 'помилка' : STAGE[c.stage]}</span><div class="sub">${op ? fmt$(c.cost_usd) : '≈' + fmt$(c.est)}</div></div></div>`; }).join('')}</div>
+    <div id="audit"></div><div class="bar">${b.chapters.some(c => c.nfinal) ? `<select class="btn sm" id="bexp"><option value="">Завантажити книгу…</option><option value="docx">Уся книга: DOCX зі змістом і виносками</option><option value="appr">Лише затверджені розділи: DOCX</option><option value="txt">Уся книга: TXT</option></select>` : ''}${b.terms.length ? '<button class="btn sm" id="gexp">Глосарій: Excel</button>' : ''}</div>`;
+  el.querySelectorAll('[data-ch]').forEach(x => x.onclick = () => openProject(x.dataset.ch));
+  const e = $('#bexp'); if (e) e.onchange = async () => { const v = e.value; e.value = ''; if (v) try { await exportBook(b, v); } catch (er) { alert(er.message); } };
+  const g = $('#gexp'); if (g) g.onclick = () => exportGlossary(b).catch(er => alert(er.message));
+  const showAudit = () => { const A = S.audit || [], x = $('#audit'); if (!x || !A.length) return; const by = {}; A.forEach(a => (by[a.src] = by[a.src] || []).push(a));
+    x.innerHTML = `<div class="card"><h2>Глосарій і готові розділи розходяться</h2><p class="sub">Після зміни терміна тут видно, де лишився старий переклад. «Підготувати заміну» складе план правок у розділі, ти його затвердиш. Можлива й хибна тривога, якщо термін передано описово.</p>${Object.entries(by).map(([s, l]) => `<div class="note"><b>${esc(s)}</b> → ${esc(l[0].uk)}<div class="bar" style="margin-top:6px">${l.map(a => `<button class="btn sm" data-fix="${a.id}" data-src="${esc(a.src)}" data-uk="${esc(a.uk)}">Підготувати заміну: розд. ${a.ord + 1}</button>`).join('')}</div></div>`).join('')}</div>`;
+    x.querySelectorAll('[data-fix]').forEach(z => z.onclick = async () => { z.disabled = true; try { await api('revise', { id: z.dataset.fix, replacements: [{ from: z.dataset.src, to: z.dataset.uk }], instructions: '', footnotes: false }); await openProject(z.dataset.fix); S.tab = 'revise'; renderMain(); } catch (er) { alert(er.message); z.disabled = false; } }); };
+  if (b.chapters.some(c => ['proof', 'approved'].includes(c.stage)) && !S.audit) api('glossary_audit', { id: b.id }).then(a => { S.audit = a; showAudit(); }).catch(console.error); else showAudit();
+}
+
+function tabPassport(el, b) {
+  const md = b.passport || b.passport_parts.filter(Boolean).join('\n\n---\n\n');
+  if (!md) { el.innerHTML = '<div class="card sub">Паспорт складається після читання всіх розділів.</div>'; return; }
+  const bad = b.passport_checks || [];
+  if (S.editPass) {
+    el.innerHTML = `<div class="card"><textarea id="pa" style="min-height:65vh;font-family:var(--sans);font-size:14px">${esc(md)}</textarea><div class="bar" style="margin-top:10px"><button class="btn primary" id="ps">Зберегти</button><button class="btn" id="px">Скасувати</button></div></div>`;
+    $('#ps').onclick = async () => { try { await api('book_update', { id: b.id, patch: { passport: $('#pa').value } }); S.editPass = false; reloadBook(true); } catch (e) { alert(e.message); } }; $('#px').onclick = () => { S.editPass = false; tabPassport(el, b); }; return;
+  }
+  el.innerHTML = `${bad.length ? `<div class="card"><b class="chk">Перевір ${bad.length} цитат</b><p class="sub">Програма звірила цитати паспорта з текстом книги. Цих дослівно в книзі не знайдено:</p>${bad.map(x => `<div class="note">${esc(x)}</div>`).join('')}</div>` : b.passport ? '<p class="sub">Усі цитати паспорта звірено з текстом книги: збігаються.</p>' : ''}
+    ${(b.sync_log || []).length ? `<div class="card"><b>Паспорт узгоджено з твоїм глосарієм</b>${b.sync_log.map(e => `<div class="note diff"><del>${esc(e.before)}</del> <ins>${esc(e.after)}</ins></div>`).join('')}</div>` : ''}
+    <div class="card"><div class="bar"><span class="spacer"></span>${b.passport && b.status !== 'running' ? '<button class="btn sm" id="pe">Редагувати</button>' : ''}</div><div class="md">${marked.parse(md)}</div></div>`;
+  const e = $('#pe'); if (e) e.onclick = () => { S.editPass = true; tabPassport(el, b); };
+}
+
+// ── глосарій як тест ──
+const TT = {name: "ім'я", place: 'місце', title: 'посада, титул', realia: 'реалія', term: 'термін', motif: 'наскрізна формула', wordplay: 'гра слів', multi: 'багатозначне'};
+function termHtml(t) {
+  const ch = t.chosen || [], ix = u => ch.findIndex(c => c.uk === u), known = t.variants.map(v => v.uk), own = ch.filter(c => !known.includes(c.uk)), ty = t.multi ? 'checkbox' : 'radio';
+  const when = (v, c) => t.multi && c ? `<input type="text" data-when="${esc(v)}" value="${esc(c.when || '')}" placeholder="коли доречний: напр. про тіло">` : '';
+  return `<div class="bar"><span class="src">${esc(t.src)}</span><span class="chip">${TT[t.type] || t.type}</span><span class="sub">${t.count} згад. · розд. ${(t.chapters || []).slice(0, 8).join(', ')}${t.chapters?.length > 8 ? '…' : ''}</span><span class="spacer"></span><button class="btn sm ghost" data-a="del" title="Прибрати з глосарія">✕</button></div>
+    ${t.quote ? `<div class="q">“${esc(t.quote.replace(/^["“]|["”]$/g, ''))}”</div>` : ''}
+    ${t.variants.map((v, i) => { const k = ix(v.uk); return `<label class="opt ${k >= 0 ? 'on' : ''}"><input type="${ty}" name="t${t.id}" data-v="${esc(v.uk)}" data-w="${esc(v.when || '')}" ${k >= 0 ? 'checked' : ''}><span>${esc(v.uk)}${i === t.rec && !t.multi ? ' <span class="chip">радить ШІ</span>' : ''}<small>${esc([v.note, v.when && 'коли: ' + v.when].filter(Boolean).join(' · '))}</small>${when(v.uk, ch[k])}</span></label>`; }).join('')}
+    <label class="opt ${own.length ? 'on' : ''}"><input type="${ty}" name="t${t.id}" data-own="1" ${own.length ? 'checked' : ''}><span>Свій варіант<input type="text" data-ownt="1" value="${esc(own[0]?.uk || '')}" placeholder="впиши переклад">${own.length ? when(own[0].uk, own[0]) : ''}</span></label>
+    ${t.advice ? `<p class="sub" style="margin:8px 0 4px">Чому так радить: ${esc(t.advice)}</p>` : ''}
+    <div class="row"><div><label>Рід, відмінювання</label><input type="text" data-f="gram" value="${esc(t.gram || '')}"></div><div><label>Твоя примітка для ШІ</label><input type="text" data-f="comment" value="${esc(t.comment || '')}"></div></div>
+    <label class="check"><input type="checkbox" data-multi="1" ${t.multi ? 'checked' : ''}><span>Дозволити кілька варіантів у різних контекстах</span></label>`;
+}
+function tabGlossary(el, b) {
+  const T = b.terms, open = T.filter(t => t.status !== 'ok'), ready = T.length && T.every(t => t.variants.length);
+  if (!T.length) { el.innerHTML = '<div class="card sub">Глосарій з\'явиться, коли книгу буде прочитано.</div>'; return; }
+  const F = { open: ['Не вирішено', t => t.status !== 'ok'], hard: ['Спірні', t => !t.sure], names: ["Імена й місця", t => ['name', 'place'].includes(t.type)], all: ['Усі', () => true] };
+  if (S.tf === 'open' && !open.length) S.tf = 'all';
+  const q = (S.tq || '').toLowerCase(), list = T.filter(F[S.tf || 'open'][1]).filter(t => !q || (t.src + ' ' + (t.chosen || []).map(c => c.uk).join(' ')).toLowerCase().includes(q)), sure = open.filter(t => t.sure).length;
+  el.innerHTML = `<div class="card"><div class="bar">${Object.entries(F).map(([k, [n, f]]) => `<button class="btn sm ${S.tf === k ? 'primary' : ''}" data-tf="${k}">${n}: ${T.filter(f).length}</button>`).join('')}<input type="text" id="tq" placeholder="Пошук" value="${esc(S.tq || '')}" style="max-width:180px;padding:5px 9px"></div>
+    <div class="bar" style="margin-top:10px">${sure ? `<button class="btn sm" id="tsure">Прийняти усталені гуртом (${sure})</button>` : ''}<button class="btn sm ghost" id="tadd">+ Додати термін</button></div>
+    ${b.approved ? '<p class="hint">Глосарій затверджено. Зміни діють для наступних розділів, а готові перевіряться на вкладці «Розділи».</p>' : ''}</div>
+    <div id="tl">${list.slice(0, S.tn || 40).map(t => t.variants.length ? `<div class="term ${t.status === 'ok' ? 'ok' : ''}" data-term="${t.id}">${termHtml(t)}</div>` : `<div class="term"><span class="src">${esc(t.src)}</span> <span class="sub">варіанти ще добираються…</span></div>`).join('') || '<div class="card sub">Тут порожньо.</div>'}</div>
+    ${list.length > (S.tn || 40) ? `<button class="btn" id="tmore">Показати ще (${list.length - (S.tn || 40)})</button>` : ''}
+    ${!b.approved ? `<div class="card bar sticky"><span id="tcnt"></span><span class="spacer"></span><button class="btn primary" id="tapp">Затвердити глосарій і перекладати</button></div>` : ''}`;
+  const count = () => { const n = T.filter(t => t.status !== 'ok').length, c = $('#tcnt'), a = $('#tapp'); if (c) c.innerHTML = n ? `Вирішено <b>${T.length - n}</b> з ${T.length}` : '<b>Усе вирішено</b>'; if (a) a.disabled = !!n || !ready || b.status === 'running'; };
+  count();
+  const redraw = () => { const y = scrollY; tabGlossary(el, b); scrollTo(0, y); };
+  el.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { S.tf = x.dataset.tf; S.tn = 40; redraw(); });
+  $('#tq').onchange = e => { S.tq = e.target.value.trim(); if (S.tq) S.tf = 'all'; redraw(); };
+  const on = (id, f) => { const x = $('#' + id); if (x) x.onclick = f; };
+  on('tmore', () => { S.tn = (S.tn || 40) + 40; redraw(); });
+  on('tsure', async () => { await api('term_bulk', { id: b.id }); reloadBook(true); });
+  on('tadd', async () => { const s = prompt('Слово або вислів англійською, як у книзі'); if (!s) return; const u = prompt(`Переклад для «${s}»`); if (!u) return; try { await api('term_add', { id: b.id, src: s, uk: u }); reloadBook(true); } catch (e) { alert(e.message); } });
+  on('tapp', async () => { $('#tapp').disabled = true; try { await api('glossary_approve', { id: b.id }); S.btab = 'chapters'; } catch (e) { alert(e.message); } reloadBook(true); });
+  el.querySelectorAll('[data-term]').forEach(box => {
+    const t = T.find(x => x.id === box.dataset.term);
+    const collect = () => [...box.querySelectorAll('.opt')].filter(o => o.querySelector('input').checked).map(o => { const i = o.querySelector('input'), w = o.querySelector('[data-when]'), uk = i.dataset.own ? o.querySelector('[data-ownt]').value.trim() : i.dataset.v; return { uk, when: w ? w.value.trim() : i.dataset.w || '' }; }).filter(c => c.uk);
+    const saveT = async (patch, draw) => { Object.assign(t, patch); if ('chosen' in patch || 'multi' in patch) t.status = t.chosen?.length ? 'ok' : 'open'; if (draw) { box.innerHTML = termHtml(t); wire(); } box.classList.toggle('ok', t.status === 'ok'); count(); S.audit = null;
+      try { await api('term_save', { id: b.id, term: t.id, patch }); } catch (e) { alert('Не збережено: ' + e.message); } };
+    const wire = () => {
+      box.querySelectorAll('.opt > input').forEach(i => i.onchange = () => { if (i.dataset.own && i.checked && !box.querySelector('[data-ownt]').value.trim()) { box.querySelector('[data-ownt]').focus(); if (!t.multi) saveT({ chosen: [] }); return; } saveT({ chosen: collect() }, true); });
+      const o = box.querySelector('[data-ownt]'); o.onclick = e => e.preventDefault() || o.focus(); o.onchange = () => { const r = box.querySelector('[data-own]'); r.checked = !!o.value.trim(); saveT({ chosen: collect() }, true); };
+      box.querySelectorAll('[data-when]').forEach(w => { w.onclick = e => { e.preventDefault(); w.focus(); }; w.onchange = () => saveT({ chosen: collect() }); });
+      box.querySelectorAll('[data-f]').forEach(x => x.onchange = () => saveT({ [x.dataset.f]: x.value.trim() }));
+      box.querySelector('[data-multi]').onchange = e => { const m = e.target.checked; saveT({ multi: m, chosen: m ? t.chosen : (t.chosen || []).slice(0, 1) }, true); };
+      box.querySelector('[data-a=del]').onclick = async () => { if (!confirm(`Прибрати «${t.src}» з глосарія? ШІ перекладатиме це слово за контекстом.`)) return; await api('term_delete', { id: b.id, term: t.id }); b.terms = b.terms.filter(x => x !== t); redraw(); };
+    };
+    wire();
+  });
+}
+
+function tabRules(el, b) {
+  el.innerHTML = `<div class="card"><h2>Чого я навчився з твоїх правок</h2><p class="sub">Ці правила йдуть у кожен наступний розділ. Вимкни або виправ те, що спрацьовує не так.</p>
+    ${b.rules.map(r => `<div class="plan-item ${r.active ? '' : 'off'}"><div style="display:grid;grid-template-columns:22px 1fr auto;gap:8px"><input type="checkbox" data-r="${r.id}" ${r.active ? 'checked' : ''} aria-label="Діє"><textarea data-rt="${r.id}" rows="2" style="min-height:0;font-family:var(--sans)">${esc(r.text)}</textarea><button class="btn sm ghost" data-rd="${r.id}">✕</button></div>
+      <div class="sub" style="margin-left:30px">${r.chapter ? `з розділу ${r.chapter}` : 'додано тобою'}${r.before ? ` · «${esc(r.before)}» → «${esc(r.after)}»` : ''}</div></div>`).join('') || '<p class="sub">Поки порожньо. Правила з\'являться після першого затвердженого розділу.</p>'}
+    <label>Додати правило вручну</label><div class="bar" style="flex-wrap:nowrap"><input type="text" id="rn" placeholder="напр.: не вживати слово «вельми»"><button class="btn" id="ra">Додати</button></div></div>`;
+  const w = f => async () => { try { await f(); } catch (e) { alert(e.message); } reloadBook(true); };
+  el.querySelectorAll('[data-r]').forEach(x => x.onchange = w(() => api('rule_save', { rule: x.dataset.r, patch: { active: x.checked } })));
+  el.querySelectorAll('[data-rt]').forEach(x => x.onchange = w(() => api('rule_save', { rule: x.dataset.rt, patch: { text: x.value.trim() } })));
+  el.querySelectorAll('[data-rd]').forEach(x => x.onclick = w(() => api('rule_delete', { rule: x.dataset.rd })));
+  $('#ra').onclick = w(() => api('rule_save', { id: b.id, text: $('#rn').value }));
+}
+
+function tabFinal(el, b) {
+  const all = b.chapters.every(c => c.stage === 'approved'), F = b.final;
+  if (!F || F.status === 'running') { el.innerHTML = `<div class="card"><h2>Фінальна звірка всієї книги</h2><p>ШІ перечитає весь український текст і знайде різнобій: імена, терміни, ти/ви, повторювані формули, суперечності між розділами, одруки. Ти позначиш, що виправити.</p>${F ? `<p class="sub">${esc(b.step || 'У черзі…')}</p>` : `<p class="sub">${all ? `Орієнтовно ${fmt$(bookEstimate(b.words, b.model, false).fin)}` : 'Доступна, коли затверджено всі розділи.'}</p><button class="btn primary" id="fs" ${all ? '' : 'disabled'}>Почати звірку</button>`}</div>`; const x = $('#fs'); if (x) x.onclick = async () => { x.disabled = true; try { await api('final_start', { id: b.id }); } catch (e) { alert(e.message); } reloadBook(true); }; return; }
+  if (F.status === 'done') { el.innerHTML = `<div class="card"><h2>Звірку завершено</h2><p>Внесено правок: ${F.applied}. Книгу можна завантажити на вкладці «Розділи».</p><button class="btn" id="fs">Звірити ще раз</button></div>`; $('#fs').onclick = async () => { await api('final_start', { id: b.id }); reloadBook(true); }; return; }
+  if (!S.fin || S.fin.at !== F.at) S.fin = { at: F.at, items: F.chunks.flatMap(c => c.issues || []) }; const I = S.fin.items;
+  el.innerHTML = `<div class="card"><h2>Знайдено місць: ${I.length}</h2>${I.map((x, k) => `<div class="plan-item"><label class="check" style="margin:0"><input type="checkbox" data-k="${k}" ${x.on ? 'checked' : ''}><span><span class="t">${esc(x.type)} · розд. ${x.ch}</span> <span class="sub">${esc(x.why || '')}</span></span></label><div class="pl-row"><span class="sub">було</span><div class="was">${esc(x.before)}</div></div><div class="pl-row"><span class="sub">стане</span><textarea data-kt="${k}" rows="2">${esc(x.after)}</textarea></div></div>`).join('') || '<p>Розбіжностей не знайдено.</p>'}</div>
+    <div class="card bar sticky"><button class="btn primary" id="fa">${I.length ? 'Внести позначені правки' : 'Завершити звірку'}</button></div>`;
+  el.querySelectorAll('[data-k]').forEach(x => x.onchange = () => I[+x.dataset.k].on = x.checked); el.querySelectorAll('[data-kt]').forEach(x => x.oninput = () => I[+x.dataset.kt].after = x.value);
+  $('#fa').onclick = async () => { $('#fa').disabled = true; try { const r = await api('final_apply', { id: b.id, items: I }); if (r.missed) alert(`Не знайшов ${r.missed} місць: текст уже змінено.`); } catch (e) { alert(e.message); } reloadBook(true); };
+}
+
+function tabSet(el, b) {
+  const sec = b.chapters.reduce((a, c) => a + (c.proof_sec || 0), 0), w = b.chapters.filter(c => c.stage === 'approved').reduce((a, c) => a + c.words, 0), share = b.words ? w / b.words : 0;
+  el.innerHTML = `<div class="card"><div class="row"><div><label>Модель (діє з наступного кроку)</label><select id="sm">${Object.entries(MODELS).map(([k, v]) => `<option value="${k}" ${b.model === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></div><div><label>Глибина міркувань</label><select id="se">${['medium', 'high', 'xhigh'].map(x => `<option ${b.effort === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
+    <div class="check"><input type="checkbox" id="sb" ${b.batch ? 'checked' : ''}><span>Пакетна обробка: редактура за пів ціни, але повільніше</span></div>
+    <div class="check"><input type="checkbox" id="sa" ${b.auto_next ? 'checked' : ''}><span>Після затвердження розділу одразу перекладати наступний</span></div>
+    <div class="check"><input type="checkbox" id="sf" ${b.footnotes ? 'checked' : ''}><span>Примітки перекладача</span></div>
+    <div class="row"><div><label>Ліміт витрат на книгу, $</label><input type="text" id="sl" inputmode="decimal" value="${b.budget_usd ?? ''}"></div><div><label>Гонорар або очікуваний дохід за книгу, грн</label><input type="text" id="sg" inputmode="decimal" value="${b.fee_uah ?? ''}"></div></div>
+    <p class="sub">Час вичитки: <b>${hm(sec)}</b>${w && sec > 600 ? ` · ${(w * 5.5 / 1800 / (sec / 3600)).toFixed(1)} умовних сторінок за годину` : ''}${b.fee_uah && sec > 600 && share ? ` · виходить ≈<b>${Math.round(b.fee_uah * share / (sec / 3600))} грн/год</b>` : ''}</p>
+    <label>Побажання до всієї книги</label><textarea id="sn" style="min-height:80px;font-family:var(--sans)">${esc(b.notes_for_ai || '')}</textarea>
+    <div class="bar" style="margin-top:12px"><button class="btn primary" id="ss">Зберегти</button><span class="spacer"></span><button class="btn ghost danger" id="sd">Видалити книгу</button></div></div>`;
+  const num = v => parseFloat(String(v).replace(/\s/g, '').replace(',', '.')) || null;
+  $('#ss').onclick = async () => { try { await api('book_update', { id: b.id, patch: { model: $('#sm').value, effort: $('#se').value, batch: $('#sb').checked, auto_next: $('#sa').checked, footnotes: $('#sf').checked, budget_usd: num($('#sl').value), fee_uah: num($('#sg').value), notes_for_ai: $('#sn').value } }); reloadBook(true); } catch (e) { alert(e.message); } };
+  $('#sd').onclick = async () => { if (prompt(`Видалити книгу з усіма перекладами? Це назавжди. Впиши «видалити»`) !== 'видалити') return; await api('book_delete', { id: b.id }); S.book = null; S.view = 'list'; stopPoll(); await refreshList(); render(); };
+}
+function tabBlog(el, b) {
+  el.innerHTML = `<div class="card"><p class="sub">Підготовка книги та звірка. Вартість кожного розділу — у його журналі.</p><table class="log"><tr><th>Час</th><th>Крок</th><th>сек</th><th>$</th></tr>${b.log.slice().reverse().map(l => `<tr><td>${new Date(l.at).toLocaleString('uk')}</td><td>${esc(l.step)}${l.half ? ' (пакет)' : ''}</td><td>${l.sec}</td><td>${l.usd}</td></tr>`).join('')}</table></div>`;
+}
+
+// ── розділ: вичитка, правила, версії ──
+function chapterCard(p) {
+  if (p.stage === 'proof' && p.status === 'done') { const n = p.segments.reduce((a, s) => a + (s.user ? s.user.filter((t, k) => t !== (s.ai || s.final || [])[k]).length : 0), 0);
+    return `<div class="card"><div class="bar"><div><b>Вичитай розділ</b><div class="sub">Натисни на український абзац, щоб виправити. Твоїх правок: ${n} · час вичитки: ${hm(p.proof_sec || 0)}</div></div><span class="spacer"></span><button class="btn primary" id="chok">Затвердити розділ</button></div></div>`; }
+  if (p.stage === 'lessons') { const L = S.les && S.les.id === p.id ? S.les.items : (S.les = { id: p.id, items: JSON.parse(JSON.stringify(p.lessons || [])) }).items, r = L.filter(x => x.kind !== 'once'), o = L.filter(x => x.kind === 'once');
+    return `<div class="card"><h2>Що запам'ятати на майбутнє?</h2><p class="sub">Зніми позначку з того, що стосувалося лише цього місця. Формулювання можна виправити.</p>
+      ${r.map(x => { const k = L.indexOf(x); return `<div class="plan-item"><label class="check" style="margin:0"><input type="checkbox" data-l="${k}" ${x.on ? 'checked' : ''}><span class="t">${x.kind === 'term' ? 'глосарій' : 'правило'}</span></label>${x.kind === 'term' ? `<div class="pl-row" style="grid-template-columns:auto 1fr;align-items:center"><span>${esc(x.src)} →</span><input type="text" data-lt="${k}" data-f="uk" value="${esc(x.uk)}"></div>` : `<textarea data-lt="${k}" data-f="text" rows="2" style="min-height:0;margin-top:8px;font-family:var(--sans)">${esc(x.text)}</textarea>${x.before ? `<div class="sub">«${esc(x.before)}» → «${esc(x.after)}»</div>` : ''}`}${x.why ? `<div class="sub">${esc(x.why)}</div>` : ''}</div>`; }).join('') || '<p>Узагальнювати нічого: усі правки разові.</p>'}
+      ${o.length ? `<p class="sub">Разові правки, не запам'ятовуються: ${o.map(x => esc(x.text)).join('; ')}</p>` : ''}<div class="bar" style="margin-top:10px"><button class="btn primary" id="lesok">Запам'ятати й продовжити</button></div></div>`; }
+  if (p.stage === 'approved') return `<div class="card"><div class="bar"><span>Розділ затверджено.</span><span class="spacer"></span><button class="btn sm" id="chre">Повернути на вичитку</button></div></div>`;
+  return '';
+}
+function wireChapter(el, p) {
+  $('#toBook').onclick = () => openBook(p.book_id, 'chapters');
+  const on = (id, f) => { const x = $('#' + id); if (x) x.onclick = async () => { x.disabled = true; try { await f(); } catch (e) { alert(e.message); x.disabled = false; } }; };
+  const next = r => { S.les = null; if (r?.retro?.length) alert('Термін змінився. На сторінці книги видно, у яких готових розділах лишився старий переклад.'); return openBook(p.book_id, 'chapters'); };
+  on('chok', async () => { const d = p.segments.reduce((a, s) => a + (s.user ? 0 : (s.notes || []).filter(n => n.doubt).length), 0); if (d && !confirm(`У тексті ще ${d} сумнівних місць, позначених жовтим. Затвердити розділ?`)) { $('#chok').disabled = false; return; }
+    const r = await api('chapter_approve', { chapter: p.id }); if (r.learning) await reload(); else await next(r); });
+  on('chre', async () => { await api('chapter_reopen', { chapter: p.id }); await reload(); });
+  el.querySelectorAll('[data-l]').forEach(x => x.onchange = () => S.les.items[+x.dataset.l].on = x.checked);
+  el.querySelectorAll('[data-lt]').forEach(x => x.oninput = () => S.les.items[+x.dataset.lt][x.dataset.f] = x.value);
+  on('lesok', async () => next(await api('lessons_save', { chapter: p.id, items: S.les.items })));
+}
+function wireParas(el) {
+  el.querySelectorAll('[data-ed]').forEach(d => d.onclick = () => {
+    if (S.editPara || String(getSelection()).length) return; const [i, k] = d.dataset.ed.split('.').map(Number), s = S.cur.segments[i], old = textOf(s)[k] || ''; S.editPara = d.dataset.ed; S.act = Date.now();
+    d.onclick = null; d.innerHTML = `<textarea></textarea><div class="bar" style="margin-top:6px"><button class="btn sm primary">Зберегти</button><button class="btn sm">Скасувати</button></div>`;
+    const t = $('textarea', d), [ok, no] = d.querySelectorAll('button'); t.value = old; const fit = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 4 + 'px'; }; t.oninput = fit; fit(); t.focus();
+    const done = () => { S.editPara = null; const y = scrollY; renderProject($('#main')); scrollTo(0, y); };
+    ok.onclick = async () => { ok.disabled = true; try { await api('para', { id: S.cur.id, seg: i, p: k, text: t.value }); const u = [...textOf(s)]; u[k] = t.value.trim(); s.user = u; done(); } catch (e) { alert(e.message); ok.disabled = false; } };
+    no.onclick = done; t.onkeydown = e => { if (e.key === 'Escape') done(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ok.click(); };
+  });
+}
+async function renderVersions(el, p) {
+  el.innerHTML = '<div class="card sub">Завантажую…</div>';
+  try { const v = await api('versions', { id: p.id }); el.innerHTML = `<div class="card"><h2>Версії тексту</h2><p class="sub">Знімок зберігається перед кожною великою зміною. Відкат теж можна скасувати.</p>${v.map(x => `<div class="ch" style="grid-template-columns:1fr auto"><div><b>${esc(x.label)}</b><div class="sub">${new Date(x.at).toLocaleString('uk')}</div></div><button class="btn sm" data-ver="${x.id}">Повернути</button></div>`).join('') || '<p>Збережених версій ще немає.</p>'}</div>`;
+    el.querySelectorAll('[data-ver]').forEach(b => b.onclick = async () => { if (!confirm('Повернути цю версію? Поточну буде збережено.')) return; try { await api('version_restore', { version: b.dataset.ver }); S.tab = 'bi'; await reload(); } catch (e) { alert(e.message); } });
+  } catch (e) { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
+// ── експорт книги ──
+async function exportBook(b, kind) {
+  let ch = await api('book_export', { id: b.id }); if (kind === 'appr') ch = ch.filter(c => c.stage === 'approved'); else ch = ch.filter(c => c.segments.some(s => s.final)); if (!ch.length) throw new Error('Ще немає готових розділів');
+  const g = globalize(ch.flatMap(c => c.segments)); let q = 0; const parts = ch.map(c => { const t = c.segments.flatMap(s => { const x = g.out[q++]; return x || s.src.map(() => '[не перекладено]'); }); return { heads: t.slice(0, c.heads).map(x => x.replace(FN_RE, '')), body: t.slice(c.heads), title: c.title }; }), name = b.title.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60);
+  if (kind === 'txt') return save(name + ' UK.txt', new Blob([parts.map(p => [...(p.heads.length ? p.heads : [p.title]), ...p.body].join('\n\n')).join('\n\n\n').replace(FN_RE, '[прим. $1]') + (g.notes.length ? '\n\n————————\n' + g.notes.map(n => `[прим. ${n.n}] ${n.text}${FN_SUFFIX}`).join('\n') : '')], { type: 'text/plain;charset=utf-8' }));
+  if (!window.docx) await loadScript('https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js');
+  const D = window.docx, font = 'Times New Roman', run = (t, o = {}) => new D.TextRun({ text: t, font, size: 28, ...o });
+  const para = t => new D.Paragraph({ spacing: { line: 360 }, indent: { firstLine: 709 }, alignment: D.AlignmentType.JUSTIFIED, children: String(t).split(/(\[\^\d+\]|\n)/).filter(Boolean).map(x => { const m = x.match(/^\[\^(\d+)\]$/); return m ? new D.FootnoteReferenceRun(+m[1]) : x === '\n' ? run('', { break: 1 }) : run(x); }) });
+  const footnotes = {}; g.notes.forEach(n => footnotes[n.n] = { children: [new D.Paragraph({ alignment: D.AlignmentType.JUSTIFIED, children: [run(n.text + FN_SUFFIX, { size: 20 })] })] });
+  const head = p => new D.Paragraph({ heading: D.HeadingLevel.HEADING_1, pageBreakBefore: true, alignment: D.AlignmentType.CENTER, spacing: { after: 360 }, children: (p.heads.length ? p.heads : [p.title]).map((h, i) => run((i ? '. ' : '') + h, { bold: true, size: 32, color: '000000' })) });
+  const ctr = (t, o) => new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 200 }, children: [run(t, o)] });
+  const doc = new D.Document({ footnotes, features: { updateFields: true }, styles: { default: { document: { run: { font, size: 28 } } } }, sections: [{ properties: { page: { margin: { top: 1134, bottom: 1134, left: 1701, right: 850 } } },
+    footers: { default: new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [new D.TextRun({ children: [D.PageNumber.CURRENT], font, size: 22 })] })] }) },
+    children: [ctr(b.author || ''), ctr(b.title, { bold: true, size: 40 }), new D.Paragraph({ pageBreakBefore: true, alignment: D.AlignmentType.CENTER, children: [run('Зміст', { bold: true })] }), new D.TableOfContents('Зміст', { hyperlink: true, headingStyleRange: '1-1' }), ...parts.flatMap(p => [head(p), ...p.body.map(para)])] }] });
+  save(name + ' UK.docx', await D.Packer.toBlob(doc));
+}
+async function exportGlossary(b) {
+  if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+  const rows = b.terms.map(t => ({ 'Оригінал': t.src, 'Переклад': (t.chosen || []).map(c => c.uk + (c.when ? ` (${c.when})` : '')).join('; '), 'Вид': TT[t.type] || t.type, 'Рід, відмінювання': t.gram || '', 'Інші варіанти': t.variants.map(v => v.uk).filter(u => !(t.chosen || []).some(c => c.uk === u)).join('; '), 'Примітка': t.comment || '', 'Згадок': t.count, 'Розділи': (t.chapters || []).join(', '), 'Цитата': t.quote || '' }));
+  const ws = XLSX.utils.json_to_sheet(rows); ws['!cols'] = [24, 28, 16, 24, 30, 24, 8, 16, 50].map(wch => ({ wch })); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Глосарій'); XLSX.writeFile(wb, b.title.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60) + ' глосарій.xlsx');
+}
+
 
 // ───────── експорт ─────────
 function exportMenu() {
@@ -677,12 +1131,13 @@ async function doExport(kind) {
 }
 
 // ───────── дані й опитування ─────────
-async function refreshList() { try { S.list = await api('list'); } catch (e) { console.error(e); } }
+async function refreshList() { try { [S.list, S.books, S.credit] = await Promise.all([api('list'), api('book_list'), api('credit')]); } catch (e) { console.error(e); } }
 async function openProject(id) {
-  S.view = 'project'; S.editing = null; S.editAnalysis = false; S.showDraft = {}; S.rev = null; S.plan = null;
+  S.view = 'project'; S.editing = null; S.ef = null; S.editPara = null; S.editAnalysis = false; S.showDraft = {}; S.rev = null; S.plan = null;
   try { S.cur = await api('get', { id }); } catch (e) { alert(e.message); return; }
   if (S.cur.status === 'waiting_approval') S.tab = 'analysis';
   if (S.cur.status === 'waiting_revision') S.tab = 'revise';
+  else if (S.cur.book_id && ['analysis', 'revise'].includes(S.tab)) S.tab = 'bi';
   render(); startPoll();
 }
 async function reload() {
@@ -690,7 +1145,8 @@ async function reload() {
   const keepScroll = window.scrollY;
   try { S.cur = await api('get', { id: S.cur.id }); } catch (e) { console.error(e); return; }
   await refreshList();
-  if (S.editing !== null || S.editAnalysis || (S.plan && S.cur.status === 'waiting_revision' && S.tab === 'revise' && $('#und'))) { renderSide(); return; } // не збиваємо редагування
+  if (S.view !== 'project') return;
+  if (S.editPara || S.editing !== null || S.editAnalysis || (S.plan && S.cur.status === 'waiting_revision' && S.tab === 'revise' && $('#und'))) { renderSide(); return; } // не збиваємо редагування
   renderSide(); renderProject($('#main')); window.scrollTo(0, keepScroll);
   startPoll();
 }
@@ -698,11 +1154,17 @@ function startPoll() {
   stopPoll();
   if (S.cur && S.cur.status === 'running') S.poll = setTimeout(reload, 4000);
 }
+setInterval(() => { // час вичитки: рахується, лише поки вкладка відкрита і ти щось робиш
+  if (S.view === 'project' && S.cur?.book_id && S.cur.stage === 'proof' && !document.hidden && Date.now() - S.act < 90000) { S.cur.proof_sec = (S.cur.proof_sec || 0) + 30; api('tick', { id: S.cur.id, sec: 30 }).catch(() => {}); }
+}, 30000);
+['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach(e => addEventListener(e, () => { S.act = Date.now(); }, { passive: true }));
 function stopPoll() { if (S.poll) clearTimeout(S.poll); S.poll = null; }
 
 async function boot() {
   render();
   await refreshList();
+  const bk = S.books.find(x => x.running || x.nocredit || x.status === 'review');
+  if (bk) return openBook(bk.id);
   if (S.list.length) { const r = S.list.find(x => x.status === 'running') || S.list[0]; openProject(r.id); }
   else { S.view = 'new'; render(); }
 }
